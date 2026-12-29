@@ -1,0 +1,583 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+/* Laptop-height windows: the sidebar tightens up so today's card still fits under the menu. */
+@custom-variant short (@media (max-height: 829px));
+
+/* KaTeX's own Computer Modern, limited to Latin and digits so Chinese punctuation keeps its native width. */
+@font-face {
+  font-family: "TYS Numerals";
+  src: url("katex/dist/fonts/KaTeX_Main-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0025, U+002B-003A, U+0041-005A, U+0061-007A, U+2212;
+}
+@font-face {
+  font-family: "TYS Numerals";
+  src: url("katex/dist/fonts/KaTeX_Main-Bold.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+  unicode-range: U+0025, U+002B-003A, U+0041-005A, U+0061-007A, U+2212;
+}
+
+/* Light: engineering pad, blue-black ink, red marking pen, highlighter. */
+:root {
+  color-scheme: light;
+  --paper: #edf0ea;
+  --sheet: #fefffd;
+  --well: #eef2ea;
+  --line: #d8dfd3;
+  --line-strong: #a7b3a4;
+  --ink: #1a2430;
+  --muted: #4c5962;
+  --faint: #5a666d;
+  --pen: #1c549c;
+  --pen-hover: #15427c;
+  --on-pen: #ffffff;
+  /* The four soft tints sit at least 6 OKLab units apart, so they stay distinct side by side. */
+  --pen-soft: #cfe1f7;
+  --red: #b3221a;
+  --red-soft: #fbd5cf;
+  --ok: #12693a;
+  --ok-soft: #c9ebd2;
+  --hl: #ffdc3d;
+  --hl-soft: #ffe894;
+  --hl-ink: #6b4700;
+  --grid: #dfe7ea;
+  --shadow: 0 18px 50px -12px rgb(26 36 48 / 0.32);
+  --lift: 0 1px 2px rgb(26 36 48 / 0.05), 0 6px 18px -10px rgb(26 36 48 / 0.16);
+  --press: 0 1px 2px rgb(26 36 48 / 0.08);
+  --code-key: #8a2d6b;
+  --code-str: #12693a;
+  --code-num: #a34a10;
+  --code-fn: #1c549c;
+}
+
+/* Dark: warm charcoal study room (low-glare, neutral warm greys, gentle contrast). */
+.dark {
+  color-scheme: dark;
+  --paper: #171615;
+  --sheet: #21201e;
+  --well: #2e2c28;
+  --line: #3a3732;
+  --line-strong: #55514a;
+  --ink: #ece8e1;
+  --muted: #b8b1a6;
+  --faint: #9d968b;
+  --pen: #8fbef8;
+  --pen-hover: #b0d2fb;
+  --on-pen: #141920;
+  --pen-soft: #264468;
+  --red: #ff958a;
+  --red-soft: #662c28;
+  --ok: #7fdc9f;
+  --ok-soft: #1f4d32;
+  --hl: #7d5e19;
+  --hl-soft: #584415;
+  --hl-ink: #f5cf68;
+  --grid: #2b2926;
+  --shadow: 0 20px 52px -14px rgb(0 0 0 / 0.72);
+  --lift: 0 1px 2px rgb(0 0 0 / 0.24), 0 8px 20px -12px rgb(0 0 0 / 0.5);
+  --press: 0 1px 2px rgb(0 0 0 / 0.3);
+  --code-key: #d99ce0;
+  --code-str: #95c98f;
+  --code-num: #e5a978;
+  --code-fn: #8fbef8;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-well: var(--well);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-pen: var(--pen);
+  --color-pen-hover: var(--pen-hover);
+  --color-on-pen: var(--on-pen);
+  --color-pen-soft: var(--pen-soft);
+  --color-mark: var(--red);
+  --color-mark-soft: var(--red-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-grid: var(--grid);
+  --color-hl: var(--hl);
+  --color-hl-soft: var(--hl-soft);
+  --color-hl-ink: var(--hl-ink);
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-title: "TYS Numerals", "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", "Microsoft YaHei UI", serif;
+  --font-num: "TYS Numerals", "Times New Roman", serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "SF Mono", Menlo, "Noto Sans SC", "Microsoft YaHei UI", monospace;
+  --shadow-float: var(--shadow);
+  --shadow-lift: var(--lift);
+  --shadow-press: var(--press);
+  --radius-sheet: 10px;
+  --radius-ctl: 7px;
+  --radius-chip: 4px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 5rem;
+  }
+  body {
+    min-height: 100dvh;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  select,
+  summary,
+  label[for],
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--pen);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--hl);
+    color: var(--ink);
+  }
+  .dark ::selection {
+    background: rgb(143 190 248 / 0.32);
+    color: var(--ink);
+  }
+  ::placeholder {
+    color: var(--faint);
+    opacity: 1;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+}
+
+@layer components {
+  .sheet {
+    overflow: clip;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sheet);
+    background: var(--sheet);
+    box-shadow: var(--lift);
+  }
+  /* The sheet clips its corners, so full-width rows draw their focus ring inside. */
+  .sheet li > :is(a, button):focus-visible,
+  .sheet > :is(a, button, summary):focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* 16px keeps iOS from zooming the page when a field takes focus. */
+  .field {
+    width: 100%;
+    min-height: 2.5rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-ctl);
+    background-color: var(--sheet);
+    padding: 0.45rem 0.75rem;
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 1.5;
+    transition: border-color 0.15s;
+  }
+  .field:hover:not(:disabled, :focus-visible, [aria-invalid="true"]) {
+    border-color: var(--faint);
+  }
+  .field:focus-visible {
+    outline: 2px solid var(--pen);
+    outline-offset: -1px;
+    border-color: var(--pen);
+  }
+  .field:disabled {
+    background-color: var(--well);
+    color: var(--faint);
+  }
+  .field[aria-invalid="true"] {
+    border-color: var(--red);
+    outline-color: var(--red);
+  }
+  /* Visual masking without type="password", so browsers never prompt to generate/save login passwords. */
+  .secret-mask {
+    -webkit-text-security: disc;
+  }
+  @media (min-width: 640px) {
+    .field {
+      font-size: 14.5px;
+    }
+  }
+  select.field {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-right: 2.1rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23536069' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.65rem center;
+    background-size: 0.9rem 0.9rem;
+    background-repeat: no-repeat;
+    text-overflow: ellipsis;
+  }
+  .dark select.field {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23aba49a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  /* Every surface the student writes on is squared paper. Surfaces for reading stay plain. */
+  .draft {
+    background-color: var(--sheet);
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 1.5rem 1.5rem;
+    background-attachment: local;
+    line-height: 1.5rem;
+  }
+
+  .marker {
+    background-image: linear-gradient(var(--hl), var(--hl));
+    background-repeat: no-repeat;
+    background-size: 100% 0.62em;
+    background-position: 0 78%;
+  }
+
+  /* The seal line down the left margin of a Chinese exam paper, here between the menu and the work. */
+  .seal-line {
+    background: repeating-linear-gradient(var(--line-strong) 0 6px, transparent 6px 12px) right / 1px 100% no-repeat;
+  }
+
+  /* The score box printed at the top of a Chinese exam paper. The 1px gaps draw its ruled lines. */
+  .score-box {
+    display: grid;
+    background: var(--line);
+    gap: 1px;
+  }
+  .score-box > * {
+    background: var(--sheet);
+  }
+
+  .spinner {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    flex: none;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: turn 0.8s linear infinite;
+  }
+  .skeleton {
+    border-radius: 4px;
+    background: var(--line);
+    animation: breathe 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+
+/* Reading typography for handouts, questions and tutor replies. */
+.md {
+  min-width: 0;
+  overflow-wrap: break-word;
+  line-height: 1.8;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+/* :where keeps this weaker than the first/last-child resets above. */
+.md :where(p, ul, ol, blockquote, table, .code-block, .table-scroll) {
+  margin-block: 0.85em;
+}
+.md :is(h1, h2, h3, h4) {
+  font-weight: 700;
+  line-height: 1.4;
+}
+.md h1 {
+  margin-block: 0 0.8em;
+  font-family: var(--font-title);
+  font-size: 1.6em;
+}
+.md :is(h2, h3) {
+  font-family: var(--font-title);
+}
+.md h2 {
+  margin-block: 2.2em 0.8em;
+  border-bottom: 1px solid var(--line-strong);
+  padding-bottom: 0.35em;
+  font-size: 1.3em;
+}
+.md h3 {
+  margin-block: 1.7em 0.5em;
+  font-size: 1.1em;
+}
+.md h4 {
+  margin-block: 1.3em 0.4em;
+  font-size: 1em;
+}
+.md ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.md ol {
+  list-style: decimal;
+  padding-left: 1.6em;
+}
+.md li {
+  margin-block: 0.3em;
+}
+.md li::marker {
+  color: var(--faint);
+}
+.md .contains-task-list {
+  list-style: none;
+  padding-left: 0.2em;
+}
+.md a {
+  color: var(--pen);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.md blockquote {
+  border-radius: var(--radius-ctl);
+  background: var(--well);
+  padding: 0.8em 1.1em;
+  color: var(--muted);
+}
+.md blockquote > :first-child {
+  margin-top: 0;
+}
+.md blockquote > :last-child {
+  margin-bottom: 0;
+}
+.md hr {
+  margin-block: 2em;
+  border-top: 1px dashed var(--line-strong);
+}
+.md img {
+  max-width: 100%;
+  border-radius: 4px;
+}
+.md table {
+  min-width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: 0.93em;
+}
+.md .table-scroll {
+  overflow-x: auto;
+}
+.md :is(th, td) {
+  border: 1px solid var(--line-strong);
+  padding: 0.4em 0.75em;
+}
+.md th {
+  background: var(--well);
+  font-weight: 600;
+}
+.md :not(pre) > code {
+  border-radius: 3px;
+  background: var(--well);
+  padding: 0.12em 0.36em;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+.md .katex {
+  font-size: 1.12em;
+}
+.md .katex-display {
+  margin-block: 1em;
+  overflow: auto hidden;
+  padding-block: 0.3em;
+}
+.md .katex-error {
+  color: var(--red) !important;
+}
+.md-inline > p {
+  display: inline;
+  margin: 0;
+}
+
+.code-block {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctl);
+  background: var(--well);
+}
+.code-block pre {
+  overflow-x: auto;
+  padding: 0.85rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.65;
+  tab-size: 4;
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--faint);
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-meta,
+.hljs-tag {
+  color: var(--code-key);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute {
+  color: var(--code-str);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-built_in,
+.hljs-type {
+  color: var(--code-num);
+}
+.hljs-title,
+.hljs-name,
+.hljs-attr,
+.hljs-section,
+.hljs-variable {
+  color: var(--code-fn);
+}
+.hljs-deletion {
+  color: var(--red);
+}
+
+.print-only {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .spinner {
+    animation: breathe 1.6s ease-in-out infinite !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm 15mm 18mm;
+  }
+  :root,
+  .dark {
+    color-scheme: light;
+    --paper: #fff;
+    --sheet: #fff;
+    --well: #f5f5f3;
+    --line: #ccc;
+    --line-strong: #888;
+    --ink: #000;
+    --muted: #333;
+    --faint: #555;
+    --pen: #000;
+    --red: #000;
+    --ok: #000;
+    --hl-ink: #000;
+    --hl-soft: #f5f5f3;
+    --code-key: #000;
+    --code-str: #333;
+    --code-num: #000;
+    --code-fn: #000;
+  }
+  html,
+  body {
+    min-height: 0;
+    background: #fff;
+    font-size: 10.5pt;
+  }
+  .no-print,
+  .code-block button {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+  /* A mounted print sheet (error book) replaces the whole app on paper. */
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
+  .sheet {
+    overflow: visible;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .md {
+    font-size: 10.5pt;
+    line-height: 1.7;
+  }
+  .md :is(h1, h2, h3, h4) {
+    break-after: avoid;
+  }
+  .md :is(p, li) {
+    orphans: 3;
+    widows: 3;
+  }
+  .md :is(.katex-display, table, .code-block, blockquote) {
+    break-inside: avoid;
+  }
+  .md .katex-display {
+    overflow: visible;
+  }
+  .code-block pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .print-break {
+    break-before: page;
+  }
+  [data-print-layout="loose"] .handout-body .question-end {
+    margin-bottom: 4.6cm;
+  }
+  [data-print-layout="compact"] .md {
+    font-size: 9.5pt;
+    line-height: 1.55;
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "Teach Your Self · 大学与考研自学工作台",
+  "short_name": "TeachYourSelf",
+  "description": "高校课程与考研自学计划、双版 PDF 讲义、艾宾浩斯错题本与苏格拉底辅导工作台",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#edf0ea",
+  "theme_color": "#edf0ea",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "今日打卡", "url": "/#/dashboard" },
+    { "name": "错题本", "url": "/#/errors" },
+    { "name": "苏格拉底导学", "url": "/#/socratic" }
+  ]
+}
