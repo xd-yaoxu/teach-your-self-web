@@ -1,86 +1,135 @@
 # Teach Your Self Web
 
-面向**大学专业课与考研备考**的本地优先（Local-First）智能自学、双版讲义排版与艾宾浩斯复盘工作台。
+面向**大学课程、考研备考与编程语言自学**的本地优先（Local-First）智能学习、多格式资料解析、3D 记忆闪卡与艾宾浩斯复盘工作台。
 
-由开源学习导师技能 `teach-your-self` 升级而来，保留完整教学法闭环，并演进为可长期日常使用的响应式 **PWA Web 应用**（FastAPI + SQLite WAL + XeLaTeX 双版 PDF 引擎 + React 19 / Tailwind CSS v4 / KaTeX）。
+由自学导师技能 [teach-your-self](https://github.com/xd-yaoxu/teach-your-self) 演进而来，提供 **Windows 免安装独立桌面版**（约 45 MB，双击即用、无需 Python / Node.js）与 **本地响应式 PWA Web 版**（FastAPI + SQLite WAL + React 19 + Tailwind CSS v4 + KaTeX + 可选 XeLaTeX 双版 PDF 引擎）。
+
+> 默认以**干净空白的学习库**启动，不预置演示课；如需参考排版或体验完整数据，可随时在「引擎与设置 → 演示数据」中一键载入或撤除。
+
+---
+
+## 界面预览
+
+> 以下截图均使用系统内置演示课程数据拍摄（支持**浅色演算纸**与**暖炭黑书房深色**双主题一键切换）。
+
+### 1. 零决策学习看板（今日下一项行动卡 + 试卷得分栏 + 到期打卡）
+![学习看板](docs/screenshots/dashboard.png)
+
+### 2. 多格式教材与参考资料、AI 章节地图与滚动任务
+![课程资料与章节地图](docs/screenshots/course-materials.png)
+
+### 3. 讲义工坊（结构化导图 + 沙盒互动教学图 + 实时答疑 + 双版 PDF）
+![讲义工坊](docs/screenshots/handout-studio.png)
+
+### 4. 3D 记忆闪卡与挖空背诵（暖炭黑深色主题）
+![3D 记忆闪卡与挖空背诵](docs/screenshots/flashcards-dark.png)
+
+### 5. 艾宾浩斯错题本（五步遗忘曲线 + 错因拆解 + 一键转闪卡）
+![艾宾浩斯错题本](docs/screenshots/errorbook.png)
 
 ---
 
 ## 核心特性
 
-### 1. 大学与考研专属教学闭环
-- **学习看板（Dashboard）**：试卷得分栏风格 KPI、今日到期错题直接 `✓ / △ / ✗` 打卡、高频薄弱点（同类错题 ≥ 3 触发专项突破）、粗心习惯（≥ 2 次提醒自查且不污染错题本）、章节验收建议与周日复盘提示。
-- **课程、教科书存放区与滚动计划（Courses & Textbooks）**：支持 `本科专业课 / 考研公共课 / 考研专业课 / 期末突击`，每门课可存放多本电子版教科书 PDF（单本 ≤ 150 MB，自动提取书签目录与检测文字层），支持浏览器内联阅读、对照教材真实目录生成章节地图与滚动计划、以及点选目录章节按原书页码写讲义（文字版自动抽原文，扫描版自动转图识图），并支持**考前临时冲刺模式（Sprint Override）**。
-- **讲义工坊（Handout Studio）**：
-  - 演算纸（浅色）与暖炭黑书房（深色）双主题阅读体验，完整支持 KaTeX 数学公式、代码块高亮复制、结构化知识点导图、以及沙盒隔离的**交互式教学图**（内置高数中值定理动态割线/切线实验、408 0-1 背包逐格 DP 推演表）。
-  - **防剧透机制与一键收录错题**：自动折叠 `## 参考答案与解析`，支持可涂选答题卡、文字/照片/**手写作业扫描 PDF**（≤ 25 MB / 20 页自动高清按页转图）在线交卷批改；同时在讲义顶栏与答题卡每道题旁均提供「记入错题」入口，自动预填完整题干、答题卡草稿与对应参考解析，1 秒手动导入错题本。
-  - **双版专业 PDF 导出**：内置 XeLaTeX/LuaLaTeX 排版脚本，一键生成 **紧凑省纸版** 与 **留白做题版**（针对 `【证明】/【推导】` 与 `【算法】/【代码】/【简答】` 自动预留充足大留白，代码块自动独立 verbatim 排版不报错）；无本地 LaTeX 环境时自动平滑回落为浏览器打印专用排版。
-- **艾宾浩斯错题本（Error Book）**：标准 `+1 / +3 / +7 / +15 / +30` 天五步遗忘曲线可视化，`仍不会` 自动追加 `+2` 天加练，连续 `3` 次独立做对自动归档；支持 AI 举一反三变式改编、课程错题本 PDF 导出及独立「粗心习惯自查」页签。
-- **三阶段苏格拉底导学（Socratic Tutor）**：严格执行 `阶段 1 审题找题眼 -> 阶段 2 关键一步推进 -> 阶段 3 完整规范解析` 防剧透辅导，支持上传题目/草稿图片，并保留「直接查看完整讲解」快捷入口。
-- **试卷复盘（Exam Review）**：支持上传多张试卷照片或文字，输出得分亮点、5 维失分归因柱状图（概念漏洞 / 方法不熟 / 审题粗心 / 书写规范 / 时间分配）、优先突破口，并可勾选候选错题一键批量导入错题本。
+### 1. 零决策看板与全局检索
+- **今日下一项行动卡**：综合到期错题、到期闪卡、进行中与今日任务，自动给出下一步最优先行动并支持备选一键切换。
+- **全局 `Ctrl + K` 快捷搜索**：横跨课程、章节、资料目录、讲义、错题、闪卡、苏格拉底导学与学习记录 8 类实体，支持 KaTeX 公式摘要渲染与中文输入法防误触发。
+- **实时学科总览与学习记忆**：每日记录掌握点、薄弱卡点与下次衔接建议，AI 在后续生成讲义、排计划、导学和批改时自动衔接历史记忆。
 
-### 2. 混合 AI 引擎架构（零门槛可用）
-在「引擎与设置」页面可随时切换默认文字引擎与识图引擎，且每次生成任务均支持单次覆盖：
-1. **集成多配置 API 接口（`api:<id>`）**：统一通过 `名称 + Base URL + API 密钥 + 主/备模型 + 识图开关` 管理多组服务（内置 DeepSeek、Google Gemini、OpenRouter、本地 Ollama 与自定义中转快捷预设）。后端自动识别 Google Gemini 原生地址与标准 OpenAI 兼容协议，支持 `429` 限流自动降级到备用模型，本地 Ollama 自动免密钥直连。
-2. **本地 Codex CLI（`codex_cli`，可选）**：唯一保留的本地 CLI 引擎，通过 OS 级串行锁与只读空沙盒调用本机 `codex exec`，强制校验 ChatGPT 登录态并剥离 `OPENAI_API_KEY`。
-3. **手工中转（`manual_relay`，默认开箱即用）**：零 API 费用、免密钥全功能可用。点击生成后一键复制结构化提示词发给任意 AI 网页/终端，粘贴 JSON 回复即可自动落库并校验（内置 LaTeX 反斜杠转义提示与 422 内容保留重交）。
+### 2. 多格式课程资料（零额外依赖原生解析）
+每门课程支持一次批量上传或拖入多种参考资料，所有非 PDF 格式均支持**在线分片预览与目录跳转**：
+
+| 文件类别 | 支持后缀 | 解析亮点 |
+|---|---|---|
+| 电子书 / 讲义 | `.pdf` | 自动提取书签目录、文字层检测、内联阅读；扫描版自动转高清页图走识图引擎 |
+| 演示文稿 | `.pptx` | 按真实放映顺序读取正文、群组形状、Markdown 表格与独立「演讲者备注」 |
+| 文档提纲 | `.docx` | 识别 Word 标题层级（含中文大纲）、表格及 OMML 公式文本，自动逻辑分页 |
+| 笔记与纯文本 | `.md` / `.markdown` / `.txt` | 自动识别 UTF-8 与 GB18030 中文编码，保留标题目录与代码块围栏 |
+| 编程语言源码 | `.py` `.js` `.ts` `.tsx` `.jsx` `.c` `.h` `.cpp` `.hpp` `.cc` `.java` `.go` `.rs` `.sql` `.sh` `.ps1` `.html` `.css` `.json` `.yaml` `.yml` | 按行号与函数/类符号建立目录，结合讲义工坊和闪卡直接辅助编程语言学习 |
+
+> 内置防 XXE 与 ZIP 炸弹体积上限保护；误选旧版二进制 `.ppt` / `.doc` / `.xls` 时自动提示转换方式。
+
+### 3. 课程规划、AI 章节地图与滚动任务
+- **独立「AI 生成章节」**：可单独基于课程资料目录生成章节地图，支持追加或安全「重排未开始章节」（自动保留进行中/待巩固/已掌握进度与关联内容）。
+- **倒排滚动计划与考前冲刺**：依据每日学习预算与考期自动倒排；展开已完成任务时独立归入未完成任务下方，避免打乱当日焦点。
+
+### 4. 讲义工坊与双版专业 PDF 导出
+- **单篇聚焦讲义**：结合 KaTeX 数学公式、代码高亮、结构化知识点导图，以及沙盒隔离的**交互式教学图**。
+- **看不懂实时发问**：支持划选讲义任意片段触发右侧「问讲义」实时答疑，紧扣讲义上下文补全中间推导。
+- **手写作业批改与错题直录**：支持文字、照片或**手写扫描 PDF**（≤ 25 MB / 20 页自动按页转图）在线批改；支持一键将错题收录进错题本或提炼为闪卡。
+- **双版 PDF 导出**：检测到本机 XeLaTeX / LuaLaTeX 时一键生成**紧凑阅读版**与**留白做题版** PDF；无 LaTeX 环境时自动使用内置打印样式平滑兜底。
+
+### 5. 3D 记忆闪卡与挖空背诵
+- **智能复习队列**：3D 翻转卡片，支持键盘快捷键（空格翻面、`1/2/3` 评分、`←/→` 翻页）与移动端滑动；评为「不会」3 张后重插、「模糊」5 张后重插，强化当轮巩固。
+- **0-Token 资料聚焦分析**：直接上传重点资料或分析课程资料，先在本地 0-token 扫描公式、定理、考点标记与章节结构，推荐「公式与定理 / 记忆性知识点 / 考前高频考点 / 综合均衡」聚焦模式再按需调 AI 制卡。
+- **挖空背诵（Active Recall）**：闪卡背面、错题解析与讲义阅读器均支持关键词点击揭晓挖空，且保证不拆散 LaTeX 公式。
+
+### 6. 艾宾浩斯错题本、苏格拉底导学与试卷复盘
+- **艾宾浩斯五步曲线**：`+1 / +3 / +7 / +15 / +30` 天可视化回升曲线，错题支持 0-token 一键转为闪卡及 AI 举一反三改编；粗心错误独立归入「粗心习惯自查」不污染错题本。
+- **三阶段苏格拉底导学**：严格按 `找题眼 → 关键一步 → 完整规范解析` 防剧透引导，支持传图提问并自动归档至所属学科记忆。
+- **试卷复盘与脱敏备份**：上传试卷生成失分归因与候选错题批量入库；设置页支持一键导出**脱敏 JSON 备份**（自动清除所有密钥与认证参数），支持导入前预览、合并或安全覆盖。
+
+### 7. 混合 AI 引擎（零门槛开箱可用）
+1. **集成多配置 API 端点**：统一配置 `Base URL + 密钥 + 主/备模型 + 识图开关`，自动兼容 Google Gemini 原生与 OpenAI 兼容协议（DeepSeek、OpenRouter、本地免密钥 Ollama、自定义中转），支持一键拉取模型列表与 `429` 自动降级备用模型。
+2. **本地 Codex CLI（可选）**：通过文件锁与只读空沙盒串行调用本机 `codex exec`。
+3. **手工中转（默认零费用）**：无需任何 API 密钥即可使用全套功能，一键复制结构化提示词发给任意 AI 网页，粘贴 JSON 回复即可自动校验落库。
 
 ---
 
 ## 快速开始
 
-### 环境要求
-- **Python 3.11+**（推荐 3.12+）
-- **Node.js 20+**（用于构建前端静态包）
-- **可选：MiKTeX / TeX Live（`xelatex` 或 `lualatex`）**，用于生成双版印刷级 PDF；若未安装，应用会自动启用浏览器打印兜底，所有其余功能不受影响。
+### 方式一：Windows 独立桌面版（推荐，免装环境）
+1. 前往本仓库 [Releases](https://github.com/xd-yaoxu/teach-your-self-web/releases) 页面下载最新的 **`TeachYourSelf-win64.zip`**（约 45 MB）。
+2. 解压后直接双击 **`TeachYourSelf.exe`** 即可打开原生独立桌面窗口（需 Windows 10/11 系统自带的 Edge WebView2 Runtime）。
+3. 数据默认持久化在 `%LOCALAPPDATA%\TeachYourSelf\data`（升级覆盖程序目录不丢数据）；如需 U 盘便携模式，在 `TeachYourSelf.exe` 同级目录新建一个空 `data` 文件夹即可。
 
-### 1. 初始化依赖
+### 方式二：从源码运行（Windows / macOS / Linux）
+
+#### 环境要求
+- **Python 3.11+**（支持 3.12–3.14）
+- **Node.js 20+**
+- **可选**：MiKTeX / TeX Live（`xelatex` 或 `lualatex`，仅用于双版印刷级 PDF；未安装不影响其余功能）
+
+#### 安装依赖与构建前端
 ```powershell
-# 后端虚拟环境
+# 1. 创建后端虚拟环境并安装依赖
 python -m venv backend\.venv
 .\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 
-# 前端依赖与生产构建
+# 2. 安装前端依赖并编译静态资源
 cd frontend
 npm install
 npm run build
 cd ..
 ```
 
-### 2. 一键启动（单端口模式）
+#### 启动服务
 ```powershell
+# Windows 一键启动（单端口模式）
 .\start.ps1
 ```
-启动后在浏览器访问 `http://127.0.0.1:8000` 即可使用（首次启动会自动填充「高等数学（上）」与「数据结构与算法 408」两门开箱即用的演示课程）。
-
-可选参数：
-- `.\start.ps1 -RebuildFrontend`：先重新编译前端再启动；
-- `.\start.ps1 -Port 8080`：自定义监听端口；
-- `.\start.ps1 -OpenBrowser`：启动后自动使用系统默认浏览器打开。
-
-### 3. 前后端分离开发模式
-```powershell
-# 终端 1：启动后端热重载
-.\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
-
-# 终端 2：启动 Vite 前端（自动代理 /api -> 127.0.0.1:8000）
-cd frontend
-npm run dev
+或在任意平台直接运行：
+```bash
+uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
-开发地址：`http://127.0.0.1:5173`。
+打开浏览器访问 `http://127.0.0.1:8000` 即可使用（若想在启动时自动载入内置演示课程，可设置环境变量 `TYS_SEED_DEMO=1`，或在网页「引擎与设置 → 演示数据」中手动一键载入）。
 
-### 4. 配置本地环境变量（可选）
-可复制 `.env.example` 为 `.env` 预置初始配置，或直接在网页端「引擎与设置」中配置（持久化于 `data/teach_your_self.db`，界面与响应仅展示遮罩，绝不回传明文密钥）。
+#### 自行打包 Windows 桌面版
+```powershell
+.\backend\.venv\Scripts\python.exe -m pip install -r desktop\requirements-desktop.txt
+.\backend\.venv\Scripts\python.exe desktop\build_windows.py
+```
+构建产物位于 `dist-desktop/TeachYourSelf/` 与 `dist-desktop/TeachYourSelf-win64.zip`。
 
 ---
 
 ## 运行测试
 
 ```powershell
-# 后端全量测试（核心 CRUD、真实双版 PDF 引擎、AI 工作流与单端口托管）
+# 后端全量测试（62 项：核心 CRUD、双版 PDF、AI 工作流、多格式资料、闪卡与备份）
 .\backend\.venv\Scripts\python.exe -m pytest backend/tests -v
 
-# 前端类型检查与生产构建
+# 前端 TypeScript 检查与生产构建
 cd frontend
 npm run build
 ```
@@ -91,32 +140,36 @@ npm run build
 
 ```text
 teach-your-self-web/
-├── start.ps1                     # Windows 一键构建与单端口启动脚本
-├── .env.example                  # 环境变量配置模板（不含任何真实密钥）
+├── start.ps1 / start.bat              # Windows 本地源码一键启动脚本
+├── .env.example                       # 环境变量模板（不含真实密钥）
+├── docs/screenshots/                  # README 功能演示截图
+├── desktop/
+│   ├── launcher.py                    # Windows 独立桌面入口（内置后端 + Edge WebView2）
+│   ├── build_windows.py               # 一键生成图标、PyInstaller 打包、瘦身与压缩脚本
+│   └── requirements-desktop.txt       # 桌面打包专用可选依赖
 ├── backend/
 │   ├── requirements.txt
-│   ├── scripts/
-│   │   ├── render_handout_tex.py # 大学/考研 Markdown -> XeLaTeX 双版渲染器
-│   │   └── compile_pdf.py        # 跨平台 XeLaTeX/LuaLaTeX 编译封装
+│   ├── scripts/                       # XeLaTeX 双版讲义渲染与编译脚本
 │   ├── app/
-│   │   ├── main.py               # FastAPI 入口 + 单端口安全静态托管
-│   │   ├── config.py / database.py
-│   │   ├── models/schemas.py     # Pydantic v2 严格输入输出校验
-│   │   ├── providers/            # 5 种混合 AI Provider 与串行沙盒防护
-│   │   ├── services/             # 艾宾浩斯引擎、双版 PDF、演示数据、Prompt 构造
-│   │   └── routers/              # 看板/课程/讲义/错题/设置/AI 工作流/导学路由
-│   └── tests/                    # M1/M2/M4 自动化回归测试套件
+│   │   ├── main.py                    # FastAPI 入口 + 单端口静态资源托管
+│   │   ├── config.py / database.py    # 源码与冻结双模式路径配置 + SQLite WAL
+│   │   ├── models/schemas.py          # Pydantic v2 严格数据契约
+│   │   ├── providers/                 # 集成多配置 API / Codex CLI / 手工中转
+│   │   ├── services/                  # 多格式解析、0-token 闪卡分析、艾宾浩斯、脱敏备份等
+│   │   └── routers/                   # 看板/课程/讲义/错题/闪卡/搜索/备份/导学/学习记录路由
+│   └── tests/                         # 62 项端到端自动化回归测试
 └── frontend/
-    ├── public/                   # PWA manifest、Service Worker 外壳、应用图标
+    ├── public/                        # PWA manifest、Service Worker 与多尺寸图标
     └── src/
-        ├── app/                  # 手工中转弹窗、Toast/确认框、主题与共享状态
-        ├── components/           # Markdown/KaTeX、沙盒互动图、答题卡、遗忘曲线等
-        ├── lib/                  # API 客户端、类型、路由、讲义解析与打印
-        └── views/                # 7 大核心功能视图（按需懒加载）
+        ├── app/                       # 手工中转弹窗、Toast/确认框、主题与共享数据
+        ├── components/                # Markdown/KaTeX、挖空背诵、资料预览、闪卡弹窗、遗忘曲线等
+        ├── lib/                       # API 客户端、类型契约、路由、格式与打印工具
+        └── views/                     # 9 大功能视图（按需代码分割懒加载）
 ```
 
+---
+
 ## 安全与隐私设计
-- **本地优先存储**：所有学习记录、上传图片与配置默认仅保存在本地 `data/` 目录（已被 `.gitignore` 忽略）。
-- **防 XSS 与沙盒隔离**：Markdown 渲染禁用 raw HTML 且 KaTeX 强制 `trust: false`；AI 生成的互动 HTML 运行在无 `allow-same-origin` 的 `<iframe sandbox="allow-scripts">` 中，无法访问主站数据与接口。
-- **凭证保护**：所有 API 密钥在服务端落库并返回掩码，`422` 校验异常不回显凭证字段，前端 `localStorage` 不保存任何密钥。
-- **Service Worker 隔离**：PWA 离线外壳严格绕过 `/api/*`，确保学习数据与配置始终与本地后端实时同步。
+- **本地优先存储**：所有课程、资料、错题与密钥均保存在本地数据库（`data/` 已被 `.gitignore` 忽略），备份导出自动递归脱敏。
+- **防 XSS 与沙盒隔离**：Markdown 禁用原始 HTML，KaTeX 强制 `trust: false`；AI 生成的交互式教学图运行在无 `allow-same-origin` 的 `<iframe sandbox="allow-scripts">` 中。
+- **多格式文档解析防护**：OpenXML XML 流式读取严禁 DTD/外部实体，并对单条目与累计解压字节设置严格上限，防止 XXE 与 ZIP 炸弹攻击。

@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
@@ -25,7 +26,8 @@ def get_frontend_dist_dir() -> Path:
 async def lifespan(app: FastAPI):
     init_db()
     with closing(get_connection()) as conn:
-        seed_demo_data(conn)
+        if os.environ.get("TYS_SEED_DEMO", "").strip().lower() in ("1", "true", "yes"):
+            seed_demo_data(conn)
         get_settings(conn)
     yield
 

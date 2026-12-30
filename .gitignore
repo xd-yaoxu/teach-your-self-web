@@ -11,6 +11,11 @@ frontend/node_modules/
 frontend/dist/
 *.log
 
+# Desktop packaging artifacts
+dist-desktop/
+build-desktop/
+desktop/app.ico
+
 # Local secrets & runtime data
 .env
 .env.*

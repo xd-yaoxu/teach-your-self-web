@@ -18,6 +18,7 @@ from backend.scripts import render_handout_tex as renderer
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("TYS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TYS_SEED_DEMO", "1")
 
 
 @pytest.fixture
@@ -211,4 +212,14 @@ def test_renderer_university_tags_and_code_blocks(tmp_path):
     assert "}{88}" in tex
     assert r"\begin{verbatim}" in tex
     assert r"\noindent\rule{0pt}{72mm}" in tex
+
+
+def test_default_startup_has_no_demo_courses(tmp_path, monkeypatch):
+    monkeypatch.setenv("TYS_DATA_DIR", str(tmp_path / "clean"))
+    monkeypatch.delenv("TYS_SEED_DEMO", raising=False)
+    with TestClient(app) as clean_client:
+        assert clean_client.get("/api/courses").json() == []
+        assert clean_client.post("/api/system/seed-demo", json={"force": True}).json()["seeded"] is True
+        assert len(clean_client.get("/api/courses").json()) == 2
+
 

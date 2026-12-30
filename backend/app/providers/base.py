@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -142,10 +143,11 @@ async def run_cli(args, env, prompt=None, *, include_stderr=False, on_start=None
     executable = shutil.which(name)
     if not executable:
         raise ProviderError("CLI_NOT_INSTALLED", 503, f"未找到 {name} 命令。")
+    extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     try:
         process = await asyncio.create_subprocess_exec(
             executable, *args[1:], cwd=str(_sandbox()), env=env, stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **extra,
         )
     except OSError:
         raise ProviderError("CLI_START_FAILED", 502, f"无法启动 {name}。") from None

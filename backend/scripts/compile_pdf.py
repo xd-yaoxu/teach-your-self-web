@@ -8,6 +8,7 @@ resulting PDF to the requested descriptive destination path.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import tempfile
@@ -40,6 +41,7 @@ def main() -> None:
         shutil.copyfile(args.source, tex_file)
 
         cmd = [compiler, "-interaction=nonstopmode", "-halt-on-error", tex_file.name]
+        extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
         for pass_num in (1, 2):
             proc = subprocess.run(
                 cmd,
@@ -50,6 +52,7 @@ def main() -> None:
                 encoding="utf-8",
                 errors="replace",
                 check=False,
+                **extra,
             )
             if proc.returncode != 0:
                 tail = "\n".join(proc.stdout.splitlines()[-35:])

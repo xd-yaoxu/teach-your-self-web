@@ -13,6 +13,7 @@ from backend.app.services.seed_demo import CS, MATH
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("TYS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TYS_SEED_DEMO", "1")
     monkeypatch.setattr(settings_service, "REPO_ROOT", tmp_path)
     for name in settings_service._ENV_KEYS:
         monkeypatch.delenv(name, raising=False)

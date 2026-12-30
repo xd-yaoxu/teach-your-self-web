@@ -956,14 +956,14 @@ function DemoData() {
       <SectionTitle>演示数据</SectionTitle>
       <div className="sheet flex flex-wrap items-center justify-between gap-4 p-5">
         <p className="min-w-0 flex-1 basis-64 text-sm leading-relaxed text-muted">
-          可随时撤除系统内置的两门演示课（撤除后重启不复活），需要参考排版时也可再重新载入。
+          默认以空白学习库启动，不会自动灌入演示课程；如需体验界面或参考讲义排版，可随时手动载入或撤除内置演示课（不影响你自己的课程与配置）。
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button icon={<Trash2 size={15} />} busy={busy === 'clear'} disabled={busy !== null} className="!text-mark" onClick={clear}>
             撤除演示数据
           </Button>
           <Button icon={<RotateCcw size={15} />} busy={busy === 'reset'} disabled={busy !== null} onClick={reset}>
-            重新载入演示
+            载入演示课程
           </Button>
         </div>
       </div>

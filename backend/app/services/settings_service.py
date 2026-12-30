@@ -6,7 +6,7 @@ from uuid import uuid4
 from dotenv import dotenv_values
 from fastapi import HTTPException
 
-from ..config import REPO_ROOT
+from ..config import APP_DIR, BUNDLE_ROOT, IS_FROZEN, REPO_ROOT
 from ..database import now
 from ..models.schemas import ApiEndpointCreate, ApiEndpointPatch, CodexSettings, ProviderSettings
 
@@ -47,7 +47,8 @@ def _map_legacy_provider(value: str | None, valid_ids: set[str], *, vision: bool
 
 
 def _defaults() -> dict:
-    env = {**dotenv_values(REPO_ROOT / ".env", encoding="utf-8-sig"), **os.environ}
+    env_root = APP_DIR if (IS_FROZEN and REPO_ROOT == BUNDLE_ROOT) else REPO_ROOT
+    env = {**dotenv_values(env_root / ".env", encoding="utf-8-sig"), **os.environ}
     gemini_key = (env.get("GEMINI_API_KEY") or "").strip()
     openai_key = (env.get("OPENAI_COMPAT_API_KEY") or "").strip()
     endpoints = [

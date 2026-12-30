@@ -24,12 +24,18 @@ def detect_latex_compiler() -> str | None:
 
 
 def _run(script: str, *args) -> None:
+    cmd = (
+        [sys.executable, "--run-script", script, *map(str, args)]
+        if getattr(sys, "frozen", False)
+        else [sys.executable, str(SCRIPTS_DIR / script), *map(str, args)]
+    )
+    extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     try:
         subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / script), *map(str, args)],
+            cmd,
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
-            errors="replace", timeout=180, check=True,
+            errors="replace", timeout=180, check=True, **extra,
         )
     except subprocess.CalledProcessError as exc:
         raise ExportError(f"{script} 运行失败\n{exc.stdout[-3000:]}") from exc

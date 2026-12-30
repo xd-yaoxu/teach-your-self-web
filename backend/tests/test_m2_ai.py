@@ -34,6 +34,7 @@ REPLY = {"reply_md": "先找区间端点。", "interactive_html": None, "suggest
 @pytest.fixture(autouse=True)
 def offline(tmp_path, monkeypatch):
     monkeypatch.setenv("TYS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TYS_SEED_DEMO", "1")
     monkeypatch.setattr(settings_service, "REPO_ROOT", tmp_path)
     for name in settings_service._ENV_KEYS:
         monkeypatch.delenv(name, raising=False)
