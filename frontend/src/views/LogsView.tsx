@@ -4,6 +4,7 @@ import { useAppData } from '../app/data';
 import { useFeedback } from '../app/feedback';
 import { AllCoursesOverviewPanel, CourseStudyOverviewPanel } from '../components/CourseStudyOverview';
 import { GenerateHandout, type HandoutPreset } from '../components/GenerateHandout';
+import { Markdown } from '../components/Markdown';
 import { StudyLogModal } from '../components/StudyLogModal';
 import { NextFocus, PointList } from '../components/StudyNotes';
 import { Button, Empty, IconButton, Loading, LoadError, MiniSelect, Notice, PageHeader, SearchBox, SectionTitle, Tag } from '../components/ui';
@@ -230,7 +231,7 @@ export default function LogsView() {
                     </div>
                   </div>
 
-                  <p className="mt-3 text-[15px] leading-relaxed text-ink">{log.summary}</p>
+                  <Markdown className="mt-3 text-[15px] !leading-relaxed text-ink">{log.summary}</Markdown>
 
                   {(mastered.length > 0 || weak.length > 0) && (
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -246,7 +247,7 @@ export default function LogsView() {
                   )}
 
                   {log.student_note && (
-                    <p className="mt-3 text-[13px] text-muted">我的备注：{log.student_note}</p>
+                    <Markdown inline className="mt-3 text-[13px] !leading-relaxed text-muted">{`我的备注：${log.student_note}`}</Markdown>
                   )}
 
                   {counts && (

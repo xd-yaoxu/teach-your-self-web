@@ -271,7 +271,7 @@ export function Tabs<T extends string>({
   className?: string;
 }) {
   return (
-    <div role="group" aria-label={label} className={cx('flex gap-6 overflow-x-auto border-b border-line-strong', className)}>
+    <div role="group" aria-label={label} className={cx('flex gap-6 overflow-x-auto shadow-[inset_0_-1px_0_var(--line-strong)]', className)}>
       {options.map(([key, text]) => (
         <button
           key={key}
@@ -279,7 +279,7 @@ export function Tabs<T extends string>({
           aria-pressed={key === value}
           onClick={() => onChange(key)}
           className={cx(
-            '-mb-px min-h-10 border-b-2 px-0.5 text-sm font-medium whitespace-nowrap transition-colors pointer-coarse:min-h-11',
+            'min-h-10 border-b-2 px-0.5 text-sm font-medium whitespace-nowrap transition-colors pointer-coarse:min-h-11',
             key === value ? 'border-pen font-semibold text-ink' : 'border-transparent text-muted hover:text-ink',
           )}
         >

@@ -4,6 +4,7 @@ import { useFeedback } from '../app/feedback';
 import { api } from '../lib/api';
 import { cx, REVIEW_LABEL, shortDay, today } from '../lib/format';
 import type { ErrorItem, ReviewResponse, ReviewResult, ScheduleNode } from '../lib/types';
+import { ClozeSwitch, useCloze } from './Cloze';
 import { Markdown } from './Markdown';
 
 const MARKS: Record<ReviewResult, { icon: typeof Check; text: string; solid: string; hover: string }> = {
@@ -134,23 +135,38 @@ export function StreakBoxes({ streak, archived }: { streak: number; archived: bo
   );
 }
 
+/**
+ * Bold words are the blanks when there are any. Most solutions are typed without them, so a few whole
+ * short clauses step in, picked the way the backend picks them when an error becomes a flashcard.
+ */
+function blankWords(text: string): string[] | undefined {
+  if (/\*\*[^*]+\*\*/.test(text)) return undefined;
+  const prose = text.replace(/```[\s\S]*?```|\$\$[\s\S]*?\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, '\n');
+  const clauses = (prose.match(/[\u4e00-\u9fffA-Za-z0-9]+/g) ?? []).filter((clause) => clause.length >= 2 && clause.length <= 14 && !/^\d+$/.test(clause));
+  return [...new Set(clauses)].slice(0, 4);
+}
+
 export function Solution({ item }: { item: ErrorItem }) {
+  const cloze = useCloze();
   return (
-    <dl className="space-y-4">
-      {item.wrong_step && (
+    <div className="group/cloze">
+      <ClozeSwitch cloze={cloze} label="挖空自测" emptyNote="这道题的解析里没有可挖的词，加粗几个关键词就有了。" className="mb-4" />
+      <dl className="space-y-4">
+        {item.wrong_step && (
+          <div>
+            <dt className="mb-0.5 text-[13px] font-semibold text-mark">我的错步</dt>
+            <dd><Markdown>{item.wrong_step}</Markdown></dd>
+          </div>
+        )}
         <div>
-          <dt className="mb-0.5 text-[13px] font-semibold text-mark">我的错步</dt>
-          <dd><Markdown>{item.wrong_step}</Markdown></dd>
+          <dt className="mb-0.5 text-[13px] font-semibold text-mark">错因</dt>
+          <dd><Markdown {...cloze.props} clozeKeywords={blankWords(item.root_cause)}>{item.root_cause}</Markdown></dd>
         </div>
-      )}
-      <div>
-        <dt className="mb-0.5 text-[13px] font-semibold text-mark">错因</dt>
-        <dd><Markdown>{item.root_cause}</Markdown></dd>
-      </div>
-      <div>
-        <dt className="mb-0.5 text-[13px] font-semibold text-ok">正确思路</dt>
-        <dd><Markdown>{item.correct_approach}</Markdown></dd>
-      </div>
-    </dl>
+        <div>
+          <dt className="mb-0.5 text-[13px] font-semibold text-ok">正确思路</dt>
+          <dd><Markdown {...cloze.props} clozeKeywords={blankWords(item.correct_approach)}>{item.correct_approach}</Markdown></dd>
+        </div>
+      </dl>
+    </div>
   );
 }

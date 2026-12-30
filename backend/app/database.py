@@ -98,6 +98,29 @@ CREATE TABLE IF NOT EXISTS handout_qa (
     created_at TEXT,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS flashcards (
+    id TEXT PRIMARY KEY,
+    course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
+    source_kind TEXT DEFAULT 'manual' CHECK(source_kind IN ('manual','handout','error','textbook','ai')),
+    source_id TEXT,
+    front_md TEXT NOT NULL,
+    back_md TEXT NOT NULL,
+    hint_md TEXT,
+    cloze_keywords_json TEXT,
+    tags_json TEXT,
+    ease_level INTEGER DEFAULT 0,
+    review_count INTEGER DEFAULT 0,
+    lapse_count INTEGER DEFAULT 0,
+    streak INTEGER DEFAULT 0,
+    next_review_date TEXT,
+    last_reviewed_at TEXT,
+    status TEXT DEFAULT 'active' CHECK(status IN ('active','mastered')),
+    created_at TEXT,
+    updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS flashcards_due ON flashcards(course_id, status, next_review_date);
+CREATE INDEX IF NOT EXISTS flashcards_source ON flashcards(source_kind, source_id);
 CREATE INDEX IF NOT EXISTS errors_due ON error_items(status, next_review_date);
 CREATE INDEX IF NOT EXISTS chapter_order ON chapters(course_id, order_index);
 CREATE INDEX IF NOT EXISTS tasks_date ON daily_tasks(scheduled_date);

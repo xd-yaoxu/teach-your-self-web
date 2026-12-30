@@ -27,6 +27,10 @@ def get_textbooks_dir() -> Path:
     return _data_dir() / "textbooks"
 
 
+def get_flashcard_pdfs_dir() -> Path:
+    return _data_dir() / "flashcard_pdfs"
+
+
 def ensure_data_dirs() -> None:
-    for directory in (get_exports_dir(), get_uploads_dir(), get_textbooks_dir()):
+    for directory in (get_exports_dir(), get_uploads_dir(), get_textbooks_dir(), get_flashcard_pdfs_dir()):
         directory.mkdir(parents=True, exist_ok=True)

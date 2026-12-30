@@ -3,20 +3,25 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
 from . import DB, check_links, require
 from .errors import list_errors
+from .flashcards import flashcard_pdf_path, save_cards
 from ..config import get_textbooks_dir, get_uploads_dir
 from ..database import insert, now, rows, update
 from ..models.schemas import (
-    AIRequest, AdaptError, AdaptResult, GenerateHandout, GeneratePlan, GradeHandout,
+    AIRequest, AdaptError, AdaptResult, ChaptersResult, FlashcardCreate, FlashcardGenerateResult,
+    GenerateChapters, GenerateFlashcards, GenerateHandout, GeneratePlan, GradeHandout,
     GradingResult, HandoutAsk, HandoutQaResult, HandoutResult, Mindmap, PlanResult, TutorResult,
 )
 from ..providers.base import ImageAttachment, ProviderError, ProviderRequest
 from ..providers.registry import invoke_ai
 from ..services import prompt_builder as prompts
+from ..services.document_parser import PPTX_SCAN_HINT
 from ..services.learning_memory import build_course_memory
+from ..services.pdf_flashcard_analyzer import extract_smart_pdf_material, resolve_pdf_path
 from ..services.textbook_service import (
     build_plan_textbook_context, extract_textbook_excerpt, locate_pages_by_topic,
 )
@@ -69,7 +74,8 @@ async def generate_plan(course_id: str, body: GeneratePlan, conn: DB):
             if book_id not in by_id:
                 raise HTTPException(422, "所选教材不属于当前课程或不存在")
             selected_books.append(by_id[book_id])
-    book_materials, book_warnings = build_plan_textbook_context(selected_books, get_textbooks_dir())
+    book_materials, book_warnings = await run_in_threadpool(
+        build_plan_textbook_context, selected_books, get_textbooks_dir())
     learning_memory = build_course_memory(conn, course_id) if body.include_learning_memory else None
     req = prompts.build_plan_prompt(course, existing, body.extra_notes, book_materials, learning_memory)
     meta, plan = await run_workflow(conn, body, req, PlanResult)
@@ -109,6 +115,55 @@ async def generate_plan(course_id: str, body: GeneratePlan, conn: DB):
     return {**meta, "summary": plan.summary, "chapters": chapters, "daily_tasks": tasks}
 
 
+@router.post("/courses/{course_id}/generate-chapters")
+async def generate_chapters(course_id: str, body: GenerateChapters, conn: DB):
+    course = require(conn, "courses", course_id)
+    existing = rows(conn, "SELECT * FROM chapters WHERE course_id=? ORDER BY order_index", (course_id,))
+    all_books = rows(conn, "SELECT * FROM textbooks WHERE course_id=? ORDER BY created_at DESC", (course_id,))
+    if body.textbook_ids is None:
+        selected_books = all_books
+    else:
+        by_id = {book["id"]: book for book in all_books}
+        selected_books = []
+        for book_id in dict.fromkeys(body.textbook_ids):
+            if book_id not in by_id:
+                raise HTTPException(422, "所选教材不属于当前课程或不存在")
+            selected_books.append(by_id[book_id])
+    book_materials, book_warnings = await run_in_threadpool(
+        build_plan_textbook_context, selected_books, get_textbooks_dir())
+    kept_existing = [ch for ch in existing if ch["status"] != "not_started"] if body.replace_not_started else existing
+    learning_memory = build_course_memory(conn, course_id) if body.include_learning_memory else None
+    req = prompts.build_chapters_prompt(
+        course, kept_existing, body.extra_notes, book_materials, learning_memory, body.replace_not_started)
+    meta, generated = await run_workflow(conn, body, req, ChaptersResult)
+    if generated is None:
+        return meta
+    meta["warnings"] = [*book_warnings, *meta["warnings"]]
+
+    conn.execute("BEGIN IMMEDIATE")
+    require(conn, "courses", course_id)
+    current = rows(conn, "SELECT * FROM chapters WHERE course_id=? ORDER BY order_index", (course_id,))
+    if current != existing:
+        raise HTTPException(409, "章节已更新，请重新生成章节地图")
+    replaced_count = 0
+    if body.replace_not_started:
+        cur = conn.execute("DELETE FROM chapters WHERE course_id=? AND status='not_started'", (course_id,))
+        replaced_count = cur.rowcount
+        current = [ch for ch in current if ch["status"] != "not_started"]
+    used_orders = {ch["order_index"] for ch in current}
+    next_order = max(used_orders, default=0) + 1
+    chapters = []
+    for chapter in generated.chapters:
+        fields = chapter.model_dump()
+        order = fields.get("order_index")
+        if order is None or order in used_orders:
+            fields["order_index"] = next_order
+        used_orders.add(fields["order_index"])
+        next_order = max(next_order, fields["order_index"] + 1)
+        chapters.append(insert(conn, "chapters", course_id=course_id, **fields))
+    return {**meta, "summary": generated.summary, "chapters": chapters, "replaced_count": replaced_count}
+
+
 @router.post("/courses/{course_id}/generate-handout")
 async def generate_handout(course_id: str, body: GenerateHandout, conn: DB):
     course = require(conn, "courses", course_id)
@@ -138,13 +193,16 @@ async def generate_handout(course_id: str, body: GenerateHandout, conn: DB):
             elif book.get("has_text_layer"):
                 start_p, end_p = 1, min(10, book["page_count"])
                 book_warnings.append(f"未在《{book['title']}》目录中自动匹配到主题页码，已改用前 {end_p} 页参考。")
+            elif book["stored_filename"].lower().endswith(".pptx"):
+                raise HTTPException(422, PPTX_SCAN_HINT)
             else:
                 raise HTTPException(422, f"《{book['title']}》是无匹配目录的扫描版教材，请手动填写起始页和结束页（≤ 8 页）。")
         else:
             start_p = start_p or max(1, (end_p or 1) - 7)
             end_p = end_p or min(book["page_count"], start_p + (7 if not book.get("has_text_layer") else 14))
 
-        excerpt = extract_textbook_excerpt(
+        excerpt = await run_in_threadpool(
+            extract_textbook_excerpt,
             get_textbooks_dir() / book["stored_filename"],
             book["title"],
             start_p,
@@ -195,6 +253,111 @@ async def generate_handout(course_id: str, body: GenerateHandout, conn: DB):
                    day_label=body.day_label, title=lesson.title, markdown_content=lesson.markdown_content,
                    mindmap_json=lesson.mindmap, interactive_htmls_json=lesson.interactive_htmls)
     return {**meta, "handout": saved}
+
+
+def _course_source(conn, table, item_id, course_id):
+    item = require(conn, table, item_id)
+    if item["course_id"] != course_id:
+        raise HTTPException(422, "所选闪卡材料不属于当前课程")
+    return item
+
+
+def _flashcard_excerpt(path, book, start, end):
+    warnings = []
+    if start is None and end is None:
+        if not book["has_text_layer"]:
+            if path.suffix.lower() == ".pptx":
+                raise HTTPException(422, PPTX_SCAN_HINT)
+            raise HTTPException(422, "扫描版教材请填写起始页和结束页（≤ 8 页）")
+        start, end = 1, min(10, book["page_count"])
+        warnings.append(f"未指定页码，已选用《{book['title']}》前 {end} 页。")
+    else:
+        start = start or max(1, end - 7)
+        end = end or min(book["page_count"], start + (14 if book["has_text_layer"] else 7))
+    excerpt = extract_textbook_excerpt(path, book["title"], start, end, allow_scan_images=True)
+    images = excerpt.pop("images", [])
+    if excerpt.get("truncated"):
+        warnings.append("教材摘录较长，已截取部分内容生成闪卡。")
+    return excerpt, images, warnings
+
+
+@router.post("/flashcards/generate")
+async def generate_flashcards(body: GenerateFlashcards, conn: DB):
+    course = require(conn, "courses", body.course_id)
+    chapter_id = body.chapter_id
+    check_links(conn, body.course_id, {"chapter_id": chapter_id})
+    source_id = None
+    images, warnings = [], []
+    if body.source_kind == "handout":
+        if not body.handout_id:
+            raise HTTPException(422, "请选择讲义")
+        handout = _course_source(conn, "handouts", body.handout_id, body.course_id)
+        source_id = handout["id"]
+        chapter_id = chapter_id or handout["chapter_id"]
+        material = {"title": handout["title"], "day_label": handout["day_label"],
+                    "markdown_content": handout["markdown_content"][:18000]}
+    elif body.source_kind == "errors":
+        if body.error_ids:
+            errors = [_course_source(conn, "error_items", eid, body.course_id) for eid in body.error_ids]
+            if len(errors) == 1:
+                source_id = errors[0]["id"]
+        else:
+            errors = rows(conn, """SELECT * FROM error_items WHERE course_id=? AND status='active'
+                ORDER BY next_review_date, updated_at DESC LIMIT 12""", (body.course_id,))
+        if not errors:
+            raise HTTPException(422, "当前课程没有可用于提取闪卡的错题")
+        keys = ("code", "chapter_name", "error_type", "question_md", "wrong_step", "root_cause", "correct_approach")
+        material = [{key: item[key] for key in keys} for item in errors]
+    elif body.source_kind in ("textbook", "pdf_document"):
+        if body.source_kind == "pdf_document":
+            if not body.pdf_token:
+                raise HTTPException(422, "请先上传要分析的资料文件")
+            path = flashcard_pdf_path(body.pdf_token)
+            title = (body.pdf_title or "").strip() or ("考试重点 PDF" if path.suffix == ".pdf" else "考试重点资料")
+        else:
+            if not body.textbook_id:
+                raise HTTPException(422, "请选择教材")
+            book = _course_source(conn, "textbooks", body.textbook_id, body.course_id)
+            source_id = book["id"]
+            path = resolve_pdf_path(get_textbooks_dir(), book["stored_filename"])
+            title = book["title"]
+        if body.source_kind == "textbook" and not body.auto_analyze:
+            material, images, warnings = await run_in_threadpool(
+                _flashcard_excerpt, path, book, body.start_page, body.end_page)
+        else:
+            material, images, warnings = await run_in_threadpool(
+                extract_smart_pdf_material, path, title, start_page=body.start_page, end_page=body.end_page,
+                focus_mode=body.focus_mode, section_title=body.section_title)
+            if body.source_kind == "textbook" and material.get("has_page_content") is False:
+                raise HTTPException(422, "教材页面为空，请手动填写起始页和结束页（≤ 8 页）")
+    else:
+        material = (body.topic or "").strip()
+        if not material:
+            raise HTTPException(422, "请填写闪卡主题")
+
+    req = prompts.build_flashcards_prompt(
+        course, body.source_kind, material, body.count, body.extra_requirements,
+        build_course_memory(conn, body.course_id), focus_mode=body.focus_mode, section_title=body.section_title)
+    req.images.extend(images)
+    meta, result = await run_workflow(conn, body, req, FlashcardGenerateResult)
+    if warnings:
+        meta["warnings"] = [*warnings, *meta.get("warnings", [])]
+    if result is None:
+        return meta
+    kind = {"errors": "error", "topic": "ai", "pdf_document": "textbook"}.get(body.source_kind, body.source_kind)
+    if body.source_kind == "pdf_document":
+        tag = ((body.section_title or "").strip() or (body.pdf_title or "").strip())[:18]
+        for item in result.flashcards:
+            if tag and len(item.tags) < 3 and tag not in item.tags:
+                item.tags.insert(0, tag)
+    cards = [FlashcardCreate(
+        course_id=body.course_id, chapter_id=chapter_id, source_kind=kind, source_id=source_id,
+        front_md=item.front_md, back_md=item.back_md, hint_md=item.hint_md,
+        cloze_keywords=item.cloze_keywords, tags=item.tags,
+    ) for item in result.flashcards]
+    conn.execute("BEGIN IMMEDIATE")
+    saved = save_cards(conn, cards)
+    return {**meta, "flashcards": saved, "count": len(saved)}
 
 
 @router.post("/handouts/{handout_id}/grade")

@@ -243,6 +243,14 @@ def collect_day_activity(conn, log_date: str | None = None, course_id: str | Non
                     }
                 )
 
+    flashcards_reviewed = sum(
+        _local_day(row["last_reviewed_at"]) == target_day
+        for row in conn.execute(
+            f"SELECT last_reviewed_at FROM flashcards WHERE last_reviewed_at IS NOT NULL {course_clause}",
+            course_params,
+        )
+    )
+
     # Estimate study minutes from completed tasks or observed actions
     completed_task_minutes = sum(t["estimated_minutes"] for t in tasks_today if t["status"] == "completed")
     if completed_task_minutes > 0:
@@ -254,6 +262,7 @@ def collect_day_activity(conn, log_date: str | None = None, course_id: str | Non
             + len(handout_questions) * 5
             + len(exam_reviews) * 30
             + len(errors_reviewed) * 5
+            + flashcards_reviewed * 2
             + len(errors_added) * 5
         )
 
@@ -266,6 +275,7 @@ def collect_day_activity(conn, log_date: str | None = None, course_id: str | Non
         "exam_reviews": len(exam_reviews),
         "errors_added": len(errors_added),
         "errors_reviewed": len(errors_reviewed),
+        "flashcards_reviewed": flashcards_reviewed,
         "careless": len(careless_logged),
         "chapters_updated": len(chapters_updated),
     }
@@ -306,6 +316,8 @@ def build_draft_from_activity(activity: dict) -> dict:
         parts.append(f"苏格拉底导学拆解 {counts['socratic']} 道题")
     if counts["errors_reviewed"]:
         parts.append(f"复习 {counts['errors_reviewed']} 道错题")
+    if counts.get("flashcards_reviewed"):
+        parts.append(f"复习 {counts['flashcards_reviewed']} 张闪卡")
     if counts["errors_added"]:
         parts.append(f"新收录 {counts['errors_added']} 道错题")
     if counts["exam_reviews"]:
@@ -630,6 +642,11 @@ def build_course_study_overview(conn, course_id: str) -> dict:
     today_d = date.today()
     today_str = today_d.isoformat()
 
+    total_flashcards, due_flashcards = conn.execute("""
+        SELECT COUNT(*), COUNT(CASE WHEN status='active' AND
+            (next_review_date IS NULL OR next_review_date <= ?) THEN 1 END)
+        FROM flashcards WHERE course_id=?""", (today_str, course_id)).fetchone()
+
     course = conn.execute(
         "SELECT id, title, subject, level, mode, daily_minutes, exam_date, target_goal FROM courses WHERE id = ?",
         (course_id,),
@@ -919,6 +936,8 @@ def build_course_study_overview(conn, course_id: str) -> dict:
             "archived_errors": archived_errors,
             "total_errors": active_errors + archived_errors,
             "due_errors_today": due_errors_today,
+            "total_flashcards": total_flashcards,
+            "due_flashcards_today": due_flashcards,
             "socratic_count": len(socratic_rows),
             "exam_review_count": len(exam_rows),
             "careless_count": careless_count,

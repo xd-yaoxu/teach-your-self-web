@@ -54,6 +54,17 @@ export function normalizeMath(markdown: string): string {
   return output.join('\n');
 }
 
+/** One line for lists: blocks are flattened, formulas stay readable. */
+export function oneLine(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?(?:```|$)/g, ' [代码] ')
+    .replace(/\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$/g, (_, bracket?: string, dollar?: string) => ` $${(bracket ?? dollar ?? '').trim()}$ `)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface Segment {
   answer: boolean;
   heading: string;

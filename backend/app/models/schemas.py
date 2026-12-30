@@ -15,6 +15,10 @@ ChapterStatus = Literal["not_started", "in_progress", "needs_review", "mastered"
 TaskStatus = Literal["pending", "in_progress", "pending_verification", "completed"]
 HandoutKind = Literal["handout", "review", "chapter_check", "special"]
 ErrorStatus = Literal["active", "archived"]
+FlashcardSourceKind = Literal["manual", "handout", "error", "textbook", "ai"]
+FlashcardFocusMode = Literal["balanced", "formulas_theorems", "memorization", "exam_key_points"]
+FlashcardStatus = Literal["active", "mastered"]
+FlashcardRating = Literal["known", "vague", "forgot"]
 
 
 class Input(BaseModel):
@@ -23,6 +27,16 @@ class Input(BaseModel):
 
 class SeedRequest(Input):
     force: bool = False
+
+
+class BackupPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class BackupImportRequest(Input):
+    backup: dict
+    mode: Literal["merge", "replace"] = "merge"
+    preserve_api_settings: bool = True
 
 
 class CourseCreate(Input):
@@ -132,6 +146,42 @@ class ErrorCreate(ErrorFields):
 
 class ReviewRequest(Input):
     result: Literal["independent_correct", "hinted_correct", "still_wrong"]
+
+
+class FlashcardCreate(Input):
+    course_id: Text
+    chapter_id: Text | None = None
+    source_kind: FlashcardSourceKind = "manual"
+    source_id: str | None = None
+    front_md: Text
+    back_md: Text
+    hint_md: str | None = None
+    cloze_keywords: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    next_review_date: date | None = None
+
+
+class FlashcardBatchCreate(Input):
+    cards: list[FlashcardCreate] = Field(min_length=1, max_length=50)
+
+
+class FlashcardPatch(Input):
+    chapter_id: Text | None = None
+    front_md: Text | None = None
+    back_md: Text | None = None
+    hint_md: str | None = None
+    cloze_keywords: list[str] | None = None
+    tags: list[str] | None = None
+    status: FlashcardStatus | None = None
+    next_review_date: date | None = None
+
+
+class FlashcardReviewRequest(Input):
+    rating: FlashcardRating
+
+
+class FlashcardFromErrorRequest(Input):
+    allow_duplicate: bool = False
 
 
 class CourseRef(Input):
@@ -251,6 +301,13 @@ class GeneratePlan(AIRequest):
     include_learning_memory: bool = True
 
 
+class GenerateChapters(AIRequest):
+    extra_notes: str | None = None
+    replace_not_started: bool = False
+    textbook_ids: list[Text] | None = None
+    include_learning_memory: bool = True
+
+
 class GenerateHandout(AIRequest):
     chapter_id: Text | None = None
     topic: Text
@@ -262,6 +319,31 @@ class GenerateHandout(AIRequest):
     textbook_id: Text | None = None
     start_page: PositiveInt | None = None
     end_page: PositiveInt | None = None
+
+    @model_validator(mode="after")
+    def check_pages(self):
+        if self.start_page and self.end_page and self.start_page > self.end_page:
+            raise ValueError("起始页不能大于结束页")
+        return self
+
+
+class GenerateFlashcards(AIRequest):
+    course_id: Text
+    source_kind: Literal["handout", "errors", "textbook", "pdf_document", "topic"]
+    chapter_id: Text | None = None
+    handout_id: Text | None = None
+    error_ids: list[Text] | None = None
+    textbook_id: Text | None = None
+    pdf_token: str | None = None
+    pdf_title: str | None = None
+    focus_mode: FlashcardFocusMode = "balanced"
+    section_title: str | None = None
+    auto_analyze: bool = True
+    start_page: PositiveInt | None = None
+    end_page: PositiveInt | None = None
+    topic: str | None = None
+    count: int = Field(8, ge=1, le=20)
+    extra_requirements: str | None = None
 
     @model_validator(mode="after")
     def check_pages(self):
@@ -362,6 +444,19 @@ class ImportErrors(Input):
 
 
 # Provider output is untrusted. Only validated fields may reach SQL helpers.
+class GeneratedFlashcardItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    front_md: Text
+    back_md: Text
+    hint_md: str | None = None
+    cloze_keywords: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+
+
+class FlashcardGenerateResult(BaseModel):
+    flashcards: list[GeneratedFlashcardItem] = Field(min_length=1)
+
+
 class PlannedChapter(BaseModel):
     order_index: int | None = Field(None, ge=0)
     title: Text
@@ -387,6 +482,11 @@ class PlanResult(BaseModel):
     summary: str = ""
     chapters: list[PlannedChapter]
     daily_tasks: list[PlannedTask]
+
+
+class ChaptersResult(BaseModel):
+    summary: str = ""
+    chapters: list[PlannedChapter] = Field(min_length=1)
 
 
 class HandoutResult(BaseModel):

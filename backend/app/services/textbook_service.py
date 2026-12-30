@@ -6,12 +6,29 @@ import pymupdf
 from fastapi import HTTPException
 
 from ..providers.base import ImageAttachment
+from .document_parser import extract_material_excerpt
 
 MAX_TEXTBOOK_SIZE = 150 * 1024 * 1024  # 150 MB
 MAX_TOC_ENTRIES = 400
 MAX_SCAN_EXCERPT_PAGES = 8
 MAX_SCAN_DIM = 1800
 MAX_AUTO_TEXT_SPAN = 18
+MIN_EXCERPT_TEXT_CHARS = 60
+
+
+def read_pdf_toc(doc: pymupdf.Document) -> list[dict]:
+    toc = []
+    for entry in (doc.get_toc(simple=True) or [])[:MAX_TOC_ENTRIES]:
+        if len(entry) < 3:
+            continue
+        level, title, page = entry[0], str(entry[1] or "").strip(), int(entry[2] or 1)
+        if title:
+            toc.append({
+                "level": max(1, int(level or 1)),
+                "title": title,
+                "page": max(1, min(len(doc), page)),
+            })
+    return toc
 
 
 def parse_textbook_pdf(data: bytes) -> dict:
@@ -29,18 +46,7 @@ def parse_textbook_pdf(data: bytes) -> dict:
         if page_count == 0:
             raise HTTPException(400, "教材 PDF 不包含任何页面")
 
-        raw_toc = doc.get_toc(simple=True) or []
-        toc = []
-        for entry in raw_toc[:MAX_TOC_ENTRIES]:
-            if len(entry) < 3:
-                continue
-            level, title, page = entry[0], str(entry[1] or "").strip(), int(entry[2] or 1)
-            if title:
-                toc.append({
-                    "level": max(1, int(level or 1)),
-                    "title": title,
-                    "page": max(1, min(page_count, page)),
-                })
+        toc = read_pdf_toc(doc)
 
         # Sample up to 12 pages across the book (preferring pages after cover) to detect text layer.
         start_idx = 1 if page_count > 3 else 0
@@ -55,6 +61,8 @@ def parse_textbook_pdf(data: bytes) -> dict:
                 break
         has_text_layer = sample_chars >= 80
         return {"page_count": page_count, "toc": toc, "has_text_layer": has_text_layer}
+    except (RuntimeError, ValueError, IndexError):
+        raise HTTPException(400, "无法解析这本 PDF，请确认文件没有损坏") from None
     finally:
         doc.close()
 
@@ -141,7 +149,15 @@ def build_plan_textbook_context(textbooks: list[dict], textbooks_dir: Path, max_
             path = textbooks_dir / book["stored_filename"]
             excerpt = ""
             if book.get("has_text_layer") and path.is_file() and budget > 300:
-                excerpt = _read_text_range(path, 1, min(14, book["page_count"]), min(budget, 4000))[0]
+                try:
+                    excerpt = extract_material_excerpt(
+                        path, book["title"], 1, min(14, book["page_count"]),
+                        allow_scan_images=False, max_chars=min(budget, 4000), min_text_chars=1,
+                    )["text"]
+                except HTTPException as exc:
+                    if exc.status_code != 422:
+                        raise
+                    warnings.append(str(exc.detail))
                 budget = max(0, budget - len(excerpt))
             if excerpt:
                 entry["front_pages_text"] = excerpt
@@ -151,34 +167,10 @@ def build_plan_textbook_context(textbooks: list[dict], textbooks_dir: Path, max_
     return materials, warnings
 
 
-def _read_text_range(path: Path, start_page: int, end_page: int, max_chars: int) -> tuple[str, bool]:
-    doc = pymupdf.open(path)
-    try:
-        total = len(doc)
-        start = max(1, min(start_page, total))
-        end = max(start, min(end_page, total))
-        chunks = []
-        used = 0
-        truncated = False
-        for pno in range(start, end + 1):
-            text = (doc[pno - 1].get_text("text") or "").strip()
-            if not text:
-                continue
-            block = f"--- 第 {pno} 页 ---\n{text}"
-            if used + len(block) > max_chars:
-                remain = max(0, max_chars - used)
-                if remain > 100:
-                    chunks.append(block[:remain] + "\n…（后文已截断）")
-                truncated = True
-                break
-            chunks.append(block)
-            used += len(block)
-        return "\n\n".join(chunks), truncated
-    finally:
-        doc.close()
+extract_textbook_excerpt = extract_material_excerpt
 
 
-def extract_textbook_excerpt(
+def extract_pdf_excerpt(
     path: Path,
     title: str,
     start_page: int,
@@ -186,6 +178,7 @@ def extract_textbook_excerpt(
     *,
     allow_scan_images: bool = True,
     max_chars: int = 16000,
+    min_text_chars: int = MIN_EXCERPT_TEXT_CHARS,
 ) -> dict:
     if not path.is_file():
         raise HTTPException(404, f"找不到教材《{title}》的 PDF 文件")
@@ -216,7 +209,7 @@ def extract_textbook_excerpt(
             chunks.append(block)
             used += len(block)
 
-        if raw_non_ws >= 60:
+        if raw_non_ws >= min_text_chars:
             return {
                 "mode": "text",
                 "title": title,

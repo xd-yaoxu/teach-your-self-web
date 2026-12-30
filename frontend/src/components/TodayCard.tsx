@@ -2,52 +2,31 @@ import { ArrowRight, Check, Shuffle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAppData } from '../app/data';
 import { api, onDataChange } from '../lib/api';
-import { cx, dueText } from '../lib/format';
+import { cx } from '../lib/format';
 import { useLoad } from '../lib/hooks';
 import { pickQuote, type Stage } from '../lib/quotes';
 import { href } from '../lib/router';
 import type { Dashboard, TodayActivityResponse } from '../lib/types';
 
-interface Step {
-  label: string;
-  href: string;
-  late?: string;
-}
-
 /** What today looks like right now: how much is done, what comes next, and how far along that is. */
 function summarize(dash: Dashboard, { activity, existing_logs: logs }: TodayActivityResponse) {
-  const { today, due_errors: due } = dash;
+  const { today, due_errors: due, due_flashcards_count: cards } = dash;
   const waiting = new Set(due.map((item) => item.id));
   const reviewed = new Set(activity.errors_reviewed.map((item) => item.id).filter((id) => !waiting.has(id))).size;
   const { tasks_completed: finished, tasks_total: planned, ...rest } = activity.counts;
 
-  const open = dash.upcoming_tasks.filter((task) => task.scheduled_date <= today);
-  const task = open.find((item) => item.status === 'in_progress') ?? open[0];
+  const open = dash.upcoming_tasks.some((task) => task.scheduled_date <= today);
   const started = finished > 0 || logs.length > 0 || Object.values(rest).some((count) => count > 0);
 
-  let next: Step | null = null;
-  if (due.length) {
-    const { id, code, error_type: type, next_review_date: date } = due[0];
-    next = { label: `复习 ${code} ${type}`, href: href('errors', id), late: date && date < today ? dueText(date, today) : undefined };
-  } else if (task) {
-    next = {
-      label: task.topic,
-      href: task.handout_id ? href('handouts', task.handout_id) : href('courses', task.course_id),
-      late: task.scheduled_date < today ? dueText(task.scheduled_date, today) : undefined,
-    };
-  } else if (!logs.length) {
-    next = started
-      ? { label: '写今日学习记录', href: href('logs', null, { new: '1' }) }
-      : { label: '给今天排点任务', href: href('courses') };
-  }
-
   const minutes = logs.reduce((sum, log) => sum + log.study_minutes, 0);
-  const stage: Stage = !started ? 'start' : due.length || task ? 'going' : 'done';
+  const stage: Stage = !started ? 'start' : due.length || cards || open ? 'going' : 'done';
   return {
     logged: logs.length ? (minutes ? `已记 ${minutes} 分钟` : '已记录') : '还没记录',
     review: { done: reviewed, total: reviewed + due.length },
     tasks: { done: finished, total: planned },
-    next,
+    cards,
+    // The dashboard picks it, so both places always name the same thing.
+    next: dash.next_action,
     stage,
   };
 }
@@ -79,10 +58,10 @@ export function TodayCard() {
   }, [reload]);
 
   if (!data || !data[0].courses_overview.length) return null;
-  const { logged, review, tasks, next, stage } = summarize(...data);
+  const { logged, review, tasks, cards, next, stage } = summarize(...data);
 
   return (
-    <div className="mt-4 mb-5 hidden space-y-3.5 short:mt-2 short:mb-4 short:space-y-3 [@media(min-height:615px)]:block" style={{ animation: 'appear 0.2s ease-out' }}>
+    <div className="mt-4 mb-5 hidden space-y-3.5 short:mt-2 short:mb-4 short:space-y-3 [@media(min-height:685px)]:block" style={{ animation: 'appear 0.2s ease-out' }}>
       <section aria-label="今日进度" className="sheet text-[13px]">
         <div className="px-3 pt-2.5 pb-3">
           <h2 className="flex items-baseline justify-between gap-2">
@@ -91,22 +70,33 @@ export function TodayCard() {
           </h2>
           <ul className="mt-1.5 space-y-1">
             <Progress label="复习" {...review} empty="没有到期错题" />
+            <li className="flex items-center gap-2.5">
+              <span className="shrink-0 text-muted">闪卡</span>
+              {cards > 0 ? (
+                <a href={href('flashcards', null, { mode: 'due' })} className="group/cards flex flex-1 items-center justify-end gap-1 rounded-chip leading-5 text-pen">
+                  <span><span className="font-num text-[15px] font-bold">{cards}</span> 张待翻</span>
+                  <ArrowRight size={13} className="shrink-0 transition-transform group-hover/cards:translate-x-0.5" aria-hidden />
+                </a>
+              ) : (
+                <span className="leading-5 text-faint">没有到期闪卡</span>
+              )}
+            </li>
             <Progress label="任务" {...tasks} empty="没有排任务" />
           </ul>
         </div>
         {next ? (
-          <a href={next.href} className="group hidden border-t border-line px-3 pt-2 pb-2.5 transition-colors hover:bg-well [@media(min-height:670px)]:block">
+          <a href={next.route} className="group hidden border-t border-line px-3 pt-2 pb-2.5 transition-colors hover:bg-well [@media(min-height:740px)]:block">
             <span className="flex justify-between gap-2 text-xs text-muted">
               接下来
-              {next.late && <span className="font-semibold text-mark">{next.late}</span>}
+              <span className={cx(next.urgency === 'high' && 'font-semibold text-mark')}>{next.badge}</span>
             </span>
             <span className="mt-0.5 flex items-end gap-1.5 leading-snug font-semibold text-pen">
-              <span title={next.label} className="line-clamp-2 min-w-0 flex-1 short:line-clamp-1">{next.label}</span>
+              <span title={next.title} className="line-clamp-2 min-w-0 flex-1 short:line-clamp-1">{next.title}</span>
               <ArrowRight size={14} className="mb-0.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
             </span>
           </a>
         ) : (
-          <p className="hidden items-center gap-1.5 border-t border-line px-3 py-2.5 font-semibold text-ok [@media(min-height:670px)]:flex">
+          <p className="hidden items-center gap-1.5 border-t border-line px-3 py-2.5 font-semibold text-ok [@media(min-height:740px)]:flex">
             <Check size={15} strokeWidth={3} className="shrink-0" />
             今天的都做完了
           </p>
@@ -151,7 +141,7 @@ function Quote({ stage }: { stage: Stage }) {
       type="button"
       title="换一句"
       onClick={() => setLine((current) => pickQuote(stage, current))}
-      className="group hidden w-full items-end gap-1.5 rounded-ctl px-1 text-left font-title text-sm leading-relaxed text-muted transition-colors hover:text-ink [@media(min-height:715px)]:flex"
+      className="group hidden w-full items-end gap-1.5 rounded-ctl px-1 text-left font-title text-sm leading-relaxed text-muted transition-colors hover:text-ink [@media(min-height:795px)]:flex"
     >
       <span key={line} className="min-w-0 flex-1" style={{ animation: 'appear 0.2s ease-out' }}>
         {/* Whole clauses wrap together, so a line never ends in the middle of a word. */}

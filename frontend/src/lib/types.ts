@@ -76,6 +76,8 @@ export interface TextbookTocItem {
   page: number;
 }
 
+export type MaterialFileType = 'pdf' | 'pptx' | 'docx' | 'markdown' | 'text' | 'code';
+
 export interface Textbook {
   id: string;
   course_id: string;
@@ -88,7 +90,22 @@ export interface Textbook {
   has_text_layer: boolean;
   notes: string | null;
   file_url: string;
+  file_type?: MaterialFileType;
+  /** With the dot, such as ".pptx". */
+  file_ext?: string;
+  can_inline_preview?: boolean;
   created_at: string;
+}
+
+/** Extracted text of some pages. Every page starts with its own "--- 第 N 页 ---" line, and pages without text are left out. */
+export interface MaterialExcerpt {
+  mode: 'text' | 'scanned';
+  title: string;
+  start_page: number;
+  end_page: number;
+  page_count: number;
+  text: string;
+  truncated: boolean;
 }
 
 export interface MemorySummary {
@@ -400,6 +417,145 @@ export interface CourseOverview extends Course {
   sprint_active: boolean;
 }
 
+export type FlashcardSource = 'manual' | 'handout' | 'error' | 'textbook' | 'ai';
+export type FlashcardRating = 'known' | 'vague' | 'forgot';
+export type FlashcardFocusMode = 'balanced' | 'formulas_theorems' | 'memorization' | 'exam_key_points';
+
+export interface PdfSection {
+  index: number;
+  title: string;
+  start_page: number;
+  end_page: number;
+  page_span: number;
+  char_count: number;
+  /** 0 to 100, relative to the densest section of the same file. */
+  priority_score: number;
+  detected_focus: FlashcardFocusMode;
+  highlights: string[];
+  preview: string;
+}
+
+/** Despite the name it covers every material format. The routes kept their old paths. */
+export interface PdfAnalysis {
+  file_type?: MaterialFileType;
+  title: string;
+  page_count: number;
+  has_text_layer: boolean;
+  toc: TextbookTocItem[];
+  suggested_focus: FlashcardFocusMode;
+  suggested_focus_reason: string;
+  recommended_count: number;
+  total_chars: number;
+  key_signals: { formula_hits: number; theorem_hits: number; exam_point_hits: number; concept_hits: number };
+  sections: PdfSection[];
+}
+
+export interface PdfUploadAnalysis extends PdfAnalysis {
+  pdf_token: string;
+  original_filename: string;
+  file_size: number;
+}
+
+export interface TextbookAnalysis extends PdfAnalysis {
+  textbook_id: string;
+  course_id: string;
+}
+
+export interface Flashcard {
+  id: string;
+  course_id: string;
+  chapter_id: string | null;
+  course_title: string;
+  chapter_title: string | null;
+  source_kind: FlashcardSource;
+  source_id: string | null;
+  front_md: string;
+  back_md: string;
+  hint_md: string | null;
+  cloze_keywords: string[];
+  tags: string[];
+  ease_level: number;
+  review_count: number;
+  lapse_count: number;
+  streak: number;
+  next_review_date: string | null;
+  last_reviewed_at: string | null;
+  status: 'active' | 'mastered';
+  is_due: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FlashcardReview extends Flashcard {
+  rating: FlashcardRating;
+  /** How many places further back the card returns in this round. null when it is done for today. */
+  requeue_after: number | null;
+  message: string;
+}
+
+export interface FlashcardStats {
+  total: number;
+  active: number;
+  mastered: number;
+  due_today: number;
+  reviewed_today: number;
+  by_course: { course_id: string; course_title: string; total: number; active: number; mastered: number; due_today: number }[];
+}
+
+export type SearchKind = 'course' | 'handout' | 'error' | 'flashcard' | 'socratic' | 'exam_review' | 'study_log' | 'textbook';
+
+export interface SearchItem {
+  type: SearchKind;
+  id: string;
+  title: string;
+  subtitle: string;
+  snippet: string;
+  course_id: string | null;
+  course_title: string | null;
+  badge: string;
+  route: string;
+  updated_at: string | null;
+}
+
+export interface SearchResponse {
+  query: string;
+  recent: boolean;
+  total: number;
+  counts: Record<string, number>;
+  items: SearchItem[];
+}
+
+export interface NextAction {
+  kind: string;
+  urgency: 'high' | 'normal' | 'low';
+  badge: string;
+  title: string;
+  reason: string;
+  cta_label: string;
+  route: string;
+  course_id: string | null;
+  course_title: string | null;
+  estimated_minutes: number;
+}
+
+export interface BackupPreview {
+  valid: boolean;
+  exported_at: string | null;
+  sanitized: boolean;
+  counts: Record<string, number>;
+  current_counts: Record<string, number>;
+  warnings: string[];
+}
+
+export interface BackupImportResult {
+  mode: 'merge' | 'replace';
+  imported: Record<string, number>;
+  skipped: Record<string, number>;
+  total_imported: number;
+  total_skipped: number;
+  warnings: string[];
+}
+
 export interface Dashboard {
   today: string;
   is_sunday: boolean;
@@ -416,6 +572,11 @@ export interface Dashboard {
   }[];
   courses_overview: CourseOverview[];
   upcoming_tasks: Task[];
+  due_flashcards_count: number;
+  due_flashcards_by_course: { course_id: string; course_title: string; count: number }[];
+  next_action: NextAction | null;
+  /** The best three, next_action first. */
+  action_queue: NextAction[];
 }
 
 export interface TutorMessage {
@@ -486,8 +647,10 @@ export interface AiMeta {
 }
 
 export type PlanResponse = AiMeta & { summary: string; chapters: Chapter[]; daily_tasks: Task[] };
+export type ChaptersGenerateResponse = AiMeta & { summary: string; chapters: Chapter[]; replaced_count?: number };
 export type HandoutResponse = AiMeta & { handout: Handout };
 export type GradeResponse = AiMeta & { grading: Grading; handout: Handout };
+export type FlashcardsResponse = AiMeta & { flashcards: Flashcard[]; count: number };
 export type AdaptResponse = AiMeta & { error_item: ErrorItem; adapted_questions: AdaptedQuestion[] };
 export type SocraticResponse = AiMeta & { session: TutorSession };
 export type ExamResponse = AiMeta & { session: TutorSession; analysis: ExamAnalysis };

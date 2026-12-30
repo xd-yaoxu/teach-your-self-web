@@ -14,12 +14,13 @@ import {
 } from '../components/ui';
 import { api } from '../lib/api';
 import {
-  addDays, CHAPTER_STATUS, cx, dayDiff, entries, FOUNDATION_LABEL, LEVELS, MODE_LABEL, nextDayLabel, relativeDay, shortDay, TASK_STATUS, today, weekday,
+  addDays, CHAPTER_STATUS, cx, dayDiff, entries, FOUNDATION_LABEL, LEVELS, materialSummary, MODE_LABEL, nextDayLabel, relativeDay, shortDay, TASK_STATUS, today, weekday,
 } from '../lib/format';
 import { useLoad, useStored } from '../lib/hooks';
+import { oneLine } from '../lib/markdown';
 import { href, navigate, useRoute } from '../lib/router';
 import type {
-  Chapter, ChapterStatus, Course, CourseDetail, CourseMode, Foundation, Handout, Level, PlanResponse, ProviderName, SprintOverride, Task, TaskStatus,
+  Chapter, ChapterStatus, ChaptersGenerateResponse, Course, CourseDetail, CourseMode, Foundation, Handout, Level, PlanResponse, ProviderName, SprintOverride, Task, TaskStatus,
 } from '../lib/types';
 
 export default function CoursesView() {
@@ -87,6 +88,7 @@ type Dialog =
   | { type: 'edit' }
   | { type: 'sprint' }
   | { type: 'plan'; textbookIds?: string[] }
+  | { type: 'gen_chapters'; textbookIds?: string[] }
   | { type: 'chapter'; chapter?: Chapter }
   | { type: 'task'; task?: Task }
   | { type: 'handout'; preset: HandoutPreset; task?: Task }
@@ -97,7 +99,7 @@ function CourseDetailView({ id }: { id: string }) {
   const { toast, fail, confirm } = useFeedback();
   const { data: course, error, reload, setData } = useLoad(id, () => api.get<CourseDetail>(`/courses/${id}`));
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [planSummary, setPlanSummary] = useState<PlanResponse | null>(null);
+  const [aiNotice, setAiNotice] = useState<{ title: string; summary: string } | null>(null);
   const [overviewTick, setOverviewTick] = useState(0);
   const bumpOverview = () => setOverviewTick((n) => n + 1);
   const reloadCourse = () => {
@@ -193,15 +195,24 @@ function CourseDetailView({ id }: { id: string }) {
         onHandoutFromBook={(preset) => setDialog({ type: 'handout', preset })}
       />
 
-      {planSummary && (
-        <Notice tone="ok" title={`已写入 ${planSummary.chapters.length} 章、${planSummary.daily_tasks.length} 项任务`} action={<Button size="sm" variant="ghost" onClick={() => setPlanSummary(null)}>知道了</Button>}>
-          {planSummary.summary}
+      {aiNotice && (
+        <Notice tone="ok" title={aiNotice.title} action={<Button size="sm" variant="ghost" onClick={() => setAiNotice(null)}>知道了</Button>}>
+          <Markdown className="!leading-relaxed">{aiNotice.summary}</Markdown>
         </Notice>
       )}
 
       <div className="grid grid-cols-1 items-start gap-8 xl:grid-cols-2">
         <section>
-          <SectionTitle aside={<Button size="sm" icon={<Plus size={14} />} onClick={() => setDialog({ type: 'chapter' })}>添加章节</Button>}>章节地图</SectionTitle>
+          <SectionTitle
+            aside={
+              <span className="flex flex-wrap gap-2">
+                <Button size="sm" icon={<Plus size={14} />} onClick={() => setDialog({ type: 'chapter' })}>添加章节</Button>
+                <Button size="sm" variant="primary" icon={<Sparkles size={14} />} onClick={() => setDialog({ type: 'gen_chapters' })}>AI 生成章节</Button>
+              </span>
+            }
+          >
+            章节地图
+          </SectionTitle>
           <div className="sheet">
             {course.chapters.length ? (
               <ol className="px-5 py-2.5 sm:px-6">
@@ -219,7 +230,15 @@ function CourseDetailView({ id }: { id: string }) {
                 ))}
               </ol>
             ) : (
-              <Empty title="还没有章节" action={<Button variant="primary" icon={<Sparkles size={16} />} onClick={() => setDialog({ type: 'plan' })}>让 AI 搭章节和计划</Button>}>
+              <Empty
+                title="还没有章节"
+                action={
+                  <span className="flex flex-wrap justify-center gap-2">
+                    <Button variant="primary" icon={<Sparkles size={16} />} onClick={() => setDialog({ type: 'gen_chapters' })}>AI 生成章节地图</Button>
+                    <Button icon={<Sparkles size={16} />} onClick={() => setDialog({ type: 'plan' })}>连同计划一起排</Button>
+                  </span>
+                }
+              >
                 也可以照着教材目录逐章添加。
               </Empty>
             )}
@@ -313,10 +332,9 @@ function CourseDetailView({ id }: { id: string }) {
                         {log.mood_tag && <Tag tone="ok">{log.mood_tag}</Tag>}
                         {!log.course_id && <Tag>全学科综合</Tag>}
                       </p>
-                      <p className="mt-1 line-clamp-2 text-[13px] text-muted">
-                        {log.study_minutes > 0 && `${log.study_minutes} 分钟　`}
-                        {log.next_focus ? `下次参考：${log.next_focus}` : log.summary}
-                      </p>
+                      <Markdown inline className="mt-1 line-clamp-2 text-[13px] !leading-relaxed text-muted">
+                        {`${log.study_minutes > 0 ? `${log.study_minutes} 分钟　` : ''}${oneLine(log.next_focus ? `下次参考：${log.next_focus}` : log.summary)}`}
+                      </Markdown>
                     </div>
                   </li>
                 ))}
@@ -345,7 +363,21 @@ function CourseDetailView({ id }: { id: string }) {
           initialTextbookIds={dialog.textbookIds}
           onClose={close}
           onDone={(result) => {
-            setPlanSummary(result);
+            setAiNotice({ title: `已写入 ${result.chapters.length} 章、${result.daily_tasks.length} 项任务`, summary: result.summary });
+            reloadCourse();
+          }}
+        />
+      )}
+      {dialog?.type === 'gen_chapters' && (
+        <ChapterGenerateForm
+          course={course}
+          initialTextbookIds={dialog.textbookIds}
+          onClose={close}
+          onDone={(result) => {
+            const title = result.replaced_count
+              ? `已替换 ${result.replaced_count} 章并生成 ${result.chapters.length} 章`
+              : `已生成 ${result.chapters.length} 章`;
+            setAiNotice({ title, summary: result.summary });
             reloadCourse();
           }}
         />
@@ -478,63 +510,78 @@ function TaskList({ tasks, chapters, onPatch, onEdit, onDelete, onHandout }: {
 }) {
   const [showDone, setShowDone] = useState(false);
   const now = today();
+  const active = tasks.filter((task) => task.status !== 'completed');
   const done = tasks.filter((task) => task.status === 'completed');
-  const visible = showDone ? tasks : tasks.filter((task) => task.status !== 'completed');
-  const days = [...new Set(visible.map((task) => task.scheduled_date))];
+
+  const renderGroups = (items: Task[], isDoneGroup: boolean) => {
+    const days = [...new Set(items.map((task) => task.scheduled_date))];
+    return days.map((day) => (
+      <div key={`${isDoneGroup ? 'done' : 'active'}-${day}`} className="border-b border-line last:border-b-0">
+        <p className={cx('flex items-baseline gap-2 border-b border-line bg-well px-5 py-1.5 text-[13px] sm:px-6', !isDoneGroup && day < now ? 'text-mark' : isDoneGroup ? 'text-faint' : 'text-muted')}>
+          <span className="font-num text-base font-bold">{shortDay(day)}</span>
+          {weekday(day)}　{relativeDay(day, now)}
+        </p>
+        <ul className="divide-y divide-line">
+          {items.filter((task) => task.scheduled_date === day).map((task) => {
+            const chapter = chapters.find((item) => item.id === task.chapter_id);
+            return (
+              <li key={task.id} className="px-5 pt-3.5 pb-2 sm:px-6">
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
+                  <div className="min-w-0 flex-1 basis-44">
+                    <p className={cx('leading-snug font-semibold', task.status === 'completed' && 'text-faint line-through')}>
+                      <span className="mr-1.5 font-num text-[15px] text-muted">{task.day_label}</span>
+                      {task.topic}
+                      {task.is_sprint_task && <Tag tone="warn" className="ml-2">冲刺</Tag>}
+                    </p>
+                    <p className="mt-0.5 text-[13px] leading-relaxed text-muted">
+                      {task.estimated_minutes} 分钟{chapter && `　${chapter.title}`}
+                    </p>
+                    {task.acceptance_criteria && <p className="mt-0.5 text-[13px] leading-relaxed text-muted">验收：{task.acceptance_criteria}</p>}
+                  </div>
+                  <StatusSelect
+                    label={`${task.topic}的状态`}
+                    tone={TASK_TONE[task.status]}
+                    value={task.status}
+                    onChange={(status: TaskStatus) => onPatch(task, { status })}
+                    options={entries(TASK_STATUS)}
+                  />
+                </div>
+                <div className="mt-0.5 -mr-2 -ml-2.5 flex items-center">
+                  {task.handout_id
+                    ? <LinkButton size="sm" variant="ghost" href={href('handouts', task.handout_id)} className="!text-pen">打开讲义</LinkButton>
+                    : <Button size="sm" variant="ghost" icon={<FilePlus2 size={14} />} onClick={() => onHandout(task)}>写讲义</Button>}
+                  <span className="ml-auto flex">
+                    <IconButton label={`编辑任务：${task.topic}`} onClick={() => onEdit(task)}><Pencil size={14} /></IconButton>
+                    <IconButton label={`删除任务：${task.topic}`} onClick={() => onDelete(task)}><Trash2 size={14} /></IconButton>
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    ));
+  };
 
   return (
     <div className="sheet">
-      {!visible.length && (
+      {(!tasks.length || (!active.length && !showDone)) && (
         <Empty title={tasks.length ? '任务都完成了' : '还没有任务'}>
           {tasks.length ? '可以继续添加，或让 AI 接着往后排。' : '点「AI 排计划」，按每日时长和考期自动倒排。'}
         </Empty>
       )}
-      {days.map((day) => (
-        <div key={day} className="border-b border-line last:border-b-0">
-          <p className={cx('flex items-baseline gap-2 border-b border-line bg-well px-5 py-1.5 text-[13px] sm:px-6', day < now ? 'text-mark' : 'text-muted')}>
-            <span className="font-num text-base font-bold">{shortDay(day)}</span>
-            {weekday(day)}　{relativeDay(day, now)}
-          </p>
-          <ul className="divide-y divide-line">
-            {visible.filter((task) => task.scheduled_date === day).map((task) => {
-              const chapter = chapters.find((item) => item.id === task.chapter_id);
-              return (
-                <li key={task.id} className="px-5 pt-3.5 pb-2 sm:px-6">
-                  <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
-                    <div className="min-w-0 flex-1 basis-44">
-                      <p className={cx('leading-snug font-semibold', task.status === 'completed' && 'text-faint line-through')}>
-                        <span className="mr-1.5 font-num text-[15px] text-muted">{task.day_label}</span>
-                        {task.topic}
-                        {task.is_sprint_task && <Tag tone="warn" className="ml-2">冲刺</Tag>}
-                      </p>
-                      <p className="mt-0.5 text-[13px] leading-relaxed text-muted">
-                        {task.estimated_minutes} 分钟{chapter && `　${chapter.title}`}
-                      </p>
-                      {task.acceptance_criteria && <p className="mt-0.5 text-[13px] leading-relaxed text-muted">验收：{task.acceptance_criteria}</p>}
-                    </div>
-                    <StatusSelect
-                      label={`${task.topic}的状态`}
-                      tone={TASK_TONE[task.status]}
-                      value={task.status}
-                      onChange={(status: TaskStatus) => onPatch(task, { status })}
-                      options={entries(TASK_STATUS)}
-                    />
-                  </div>
-                  <div className="mt-0.5 -mr-2 -ml-2.5 flex items-center">
-                    {task.handout_id
-                      ? <LinkButton size="sm" variant="ghost" href={href('handouts', task.handout_id)} className="!text-pen">打开讲义</LinkButton>
-                      : <Button size="sm" variant="ghost" icon={<FilePlus2 size={14} />} onClick={() => onHandout(task)}>写讲义</Button>}
-                    <span className="ml-auto flex">
-                      <IconButton label={`编辑任务：${task.topic}`} onClick={() => onEdit(task)}><Pencil size={14} /></IconButton>
-                      <IconButton label={`删除任务：${task.topic}`} onClick={() => onDelete(task)}><Trash2 size={14} /></IconButton>
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+      {active.length > 0 && <div>{renderGroups(active, false)}</div>}
+      {showDone && done.length > 0 && (
+        <div className={cx(active.length > 0 && 'border-t-2 border-line')}>
+          <div className="flex items-center justify-between border-b border-line bg-well/60 px-5 py-1.5 text-xs font-medium text-faint sm:px-6">
+            <span>已完成（{done.length} 项）</span>
+            <button type="button" onClick={() => setShowDone(false)} className="text-muted transition-colors hover:text-ink">
+              收起
+            </button>
+          </div>
+          {renderGroups(done, true)}
         </div>
-      ))}
+      )}
       {done.length > 0 && (
         <div className="-mt-px border-t border-line p-2 text-center">
           <Button size="sm" variant="ghost" onClick={() => setShowDone(!showDone)}>{showDone ? '隐藏已完成' : `显示已完成的 ${done.length} 项`}</Button>
@@ -795,12 +842,12 @@ function PlanForm({
     >
       <fieldset disabled={busy} className="space-y-4">
         <p className="text-sm leading-relaxed text-muted">
-          会参考你的基础、教材、每日 {course.daily_minutes} 分钟
+          会参考你的基础、教材与资料、每日 {course.daily_minutes} 分钟
           {course.exam_date ? `和 ${course.exam_date} 的考试日期倒排` : '，按知识顺序往后排'}。已有 {course.chapters.length} 章不会改动。
         </p>
-        {books.length > 0 && (
+        {books.length > 0 ? (
           <div className="space-y-1.5 rounded-ctl border border-line bg-well p-3.5">
-            <p className="text-[13px] font-medium text-muted">参考教科书目录（AI 将对齐原书章节与页码）</p>
+            <p className="text-[13px] font-medium text-muted">参考教材或资料（AI 会对齐原文的章节与页码）</p>
             {books.map((book) => (
               <Checkbox
                 key={book.id}
@@ -809,11 +856,16 @@ function PlanForm({
               >
                 <span className="font-medium text-ink">{book.title}</span>
                 <span className="ml-2 text-xs text-muted">
-                  {book.page_count} 页{book.toc?.length ? ` · ${book.toc.length} 条目录` : book.has_text_layer ? ' · 提取前页文字目录' : ' · 无书签扫描版'}
+                  {materialSummary(book)}
+                  {book.toc?.length ? ` · ${book.toc.length} 条目录` : book.has_text_layer ? ' · 参考开头几页' : '，只能参考书名'}
                 </span>
               </Checkbox>
             ))}
           </div>
+        ) : (
+          <p className="rounded-ctl border border-line bg-well px-3.5 py-3 text-[13px] leading-relaxed text-muted">
+            先在课程页的「教材与参考资料」里上传教材、课件或笔记（支持 PDF / PPTX / DOCX / 笔记 / 代码），AI 就能对照原文的章节排计划。没有也可以直接生成。
+          </p>
         )}
         <TextArea label="补充说明" rows={4} autoFocus value={notes} onChange={setNotes} placeholder="周三晚上有课排不了；不定积分想多留两天" />
         <Checkbox checked={includeMemory} onChange={setIncludeMemory}>
@@ -827,6 +879,114 @@ function PlanForm({
         <Checkbox checked={replace} onChange={setReplace} disabled={!pending || busy}>
           重排：先删除现有的 {pending} 项「待开始」任务
           <span className="block text-[13px] text-muted">进行中、待验收和已完成的任务都会保留。</span>
+        </Checkbox>
+      </fieldset>
+    </Modal>
+  );
+}
+
+function ChapterGenerateForm({
+  course, initialTextbookIds, onClose, onDone,
+}: {
+  course: CourseDetail;
+  initialTextbookIds?: string[];
+  onClose: () => void;
+  onDone: (result: ChaptersGenerateResponse) => void;
+}) {
+  const { run, busy, elapsed } = useAi();
+  const { toast } = useFeedback();
+  const books = course.textbooks ?? [];
+  const notStarted = course.chapters.filter((chapter) => chapter.status === 'not_started').length;
+  const [notes, setNotes] = useState('');
+  const [replace, setReplace] = useState(false);
+  const [includeMemory, setIncludeMemory] = useState(true);
+  const [selectedBooks, setSelectedBooks] = useState<string[]>(() => initialTextbookIds ?? books.map((book) => book.id));
+  const [provider, setProvider] = useState<ProviderName | null>(null);
+  const toggleBook = (bookId: string, checked: boolean) =>
+    setSelectedBooks((current) => (checked ? [...new Set([...current, bookId])] : current.filter((item) => item !== bookId)));
+  const generate = async () => {
+    const result = await run<ChaptersGenerateResponse>({
+      label: '生成章节地图',
+      path: `/ai/courses/${course.id}/generate-chapters`,
+      provider,
+      body: {
+        extra_notes: notes.trim() || null,
+        replace_not_started: replace,
+        textbook_ids: books.length ? selectedBooks : null,
+        include_learning_memory: includeMemory,
+      },
+    });
+    if (!result) return;
+    toast({
+      title: '章节地图已更新',
+      body: result.replaced_count
+        ? `已替换 ${result.replaced_count} 章并写入 ${result.chapters.length} 章。`
+        : `新增 ${result.chapters.length} 章。`,
+    });
+    onDone(result);
+    onClose();
+  };
+  return (
+    <Modal
+      title="让 AI 生成章节地图"
+      sticky
+      onClose={onClose}
+      footer={
+        <>
+          <ProviderPicker value={provider} onChange={setProvider} disabled={busy} className="mr-auto w-full sm:w-auto" />
+          <Button onClick={onClose} disabled={busy}>取消</Button>
+          <Button variant="primary" busy={busy} onClick={generate}>{busy ? `正在生成，${elapsed} 秒` : '生成章节'}</Button>
+        </>
+      }
+    >
+      <fieldset disabled={busy} className="space-y-4">
+        <p className="text-sm leading-relaxed text-muted">
+          仅生成本课章节地图与达标标准，不改动右侧滚动任务。
+          {course.chapters.length > 0
+            ? `当前已有 ${course.chapters.length} 章，默认会接在后面追加。`
+            : '会根据课程基础、目标和参考资料从第 1 章开始规划。'}
+        </p>
+        {books.length > 0 ? (
+          <div className="space-y-1.5 rounded-ctl border border-line bg-well p-3.5">
+            <p className="text-[13px] font-medium text-muted">参考教材或资料（AI 会对齐原文的目录与页码）</p>
+            {books.map((book) => (
+              <Checkbox
+                key={book.id}
+                checked={selectedBooks.includes(book.id)}
+                onChange={(checked) => toggleBook(book.id, checked)}
+              >
+                <span className="font-medium text-ink">{book.title}</span>
+                <span className="ml-2 text-xs text-muted">
+                  {materialSummary(book)}
+                  {book.toc?.length ? ` · ${book.toc.length} 条目录` : book.has_text_layer ? ' · 参考开头几页' : '，只能参考书名'}
+                </span>
+              </Checkbox>
+            ))}
+          </div>
+        ) : (
+          <p className="rounded-ctl border border-line bg-well px-3.5 py-3 text-[13px] leading-relaxed text-muted">
+            上传教材、PPT、Word 考纲或代码笔记后，AI 会严格照着目录拆分章节；没有资料也可以直接按学科标准体系生成。
+          </p>
+        )}
+        <TextArea
+          label="补充说明"
+          rows={3}
+          autoFocus
+          value={notes}
+          onChange={setNotes}
+          placeholder="例如：按考研数一考纲拆成 8 章；把中值定理和级数单独拆细"
+        />
+        <Checkbox checked={includeMemory} onChange={setIncludeMemory}>
+          参考本课学习记忆（近期学习记录、导学卡点与活跃错题）
+          {course.memory_summary && (
+            <span className="block text-xs text-muted">
+              将自动结合 {course.memory_summary.study_log_count} 条学习记录、{course.memory_summary.socratic_count} 道导学提问与 {course.memory_summary.active_error_count} 道活跃错题标注重点。
+            </span>
+          )}
+        </Checkbox>
+        <Checkbox checked={replace} onChange={setReplace} disabled={!notStarted || busy}>
+          重排未开始章节：先删除现有的 {notStarted} 章「未开始」章节
+          <span className="block text-[13px] text-muted">学习中、待巩固和已掌握的章节都会保留，已关联的任务与讲义不会丢失。</span>
         </Checkbox>
       </fieldset>
     </Modal>

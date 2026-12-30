@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import type { ErrorDraft } from '../lib/format';
 import type { CourseDetail, ErrorItem } from '../lib/types';
 import { Markdown } from './Markdown';
+import { Syntax } from './Syntax';
 import { Button, Checkbox, Modal, Notice, Select, TextArea, TextInput } from './ui';
 
 export const errorPayload = (draft: ErrorDraft) => ({
@@ -127,7 +128,7 @@ export function ErrorForm({
           <datalist id={`${listId}-chapters`}>{chapters.map((name) => <option key={name} value={name} />)}</datalist>
           <datalist id={`${listId}-types`}>{types.map((name) => <option key={name} value={name} />)}</datalist>
         </div>
-        <TextArea label="题干" required rows={4} value={values.question_md ?? ''} onChange={set('question_md')} hint="支持 Markdown，公式写在 $…$ 里。" />
+        <TextArea label="题干" required rows={4} value={values.question_md ?? ''} onChange={set('question_md')} hint={<>支持 Markdown，公式写成<Syntax>$x^2$</Syntax>。</>} />
         {preview && values.question_md && <Preview text={values.question_md} />}
         <TextArea label="我的错步" draft rows={3} value={values.wrong_step ?? ''} onChange={set('wrong_step')} />
         {preview && values.wrong_step && <Preview text={values.wrong_step} />}

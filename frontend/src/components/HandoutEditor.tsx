@@ -8,6 +8,7 @@ import { useLoad } from '../lib/hooks';
 import type { CourseDetail, Handout, HandoutKind, InteractiveHtml, Mindmap } from '../lib/types';
 import { InteractiveFrame, readInteractive } from './InteractiveFrame';
 import { Markdown } from './Markdown';
+import { Syntax } from './Syntax';
 import { Button, IconButton, Modal, Notice, Select, Tabs, TextArea, TextInput } from './ui';
 
 const TEMPLATE = `## 本节目标
@@ -149,7 +150,12 @@ export function HandoutEditor({ handout, courseId, onClose, onSaved }: {
             value={markdown}
             onChange={setMarkdown}
             className="[&_textarea]:font-mono [&_textarea]:!text-[14px]"
-            hint="公式写在 $…$ 或 $$…$$ 里。题目写成 **【计算】1.** 会自动出现在答题卡上；「## 参考答案与解析」之后的内容默认折叠。"
+            hint={
+              <>
+                公式写成<Syntax>$x^2$</Syntax>，单独占一行的写成<Syntax>$$x^2$$</Syntax>。题号写成<Syntax>**【计算】1.**</Syntax>，这道题会自动出现在答题卡上。
+                <Syntax>## 参考答案与解析</Syntax>之后的内容默认折叠。
+              </>
+            }
           />
         )}
         {tab === 'preview' && <div className="min-h-64 rounded-ctl border border-line p-5"><Markdown>{markdown}</Markdown></div>}

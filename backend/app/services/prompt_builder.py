@@ -54,6 +54,50 @@ def build_plan_prompt(
                   textbooks=textbooks or [], learning_memory=learning_memory, extra_notes=extra_notes)
 
 
+def build_chapters_prompt(
+    course: dict,
+    existing_chapters: list[dict],
+    extra_notes: str | None,
+    textbooks: list[dict] | None = None,
+    learning_memory: dict | None = None,
+    replace_not_started: bool = False,
+) -> ProviderRequest:
+    today = date.today().isoformat()
+    book_rule = (
+        "\n学习材料附有课程教材、课件或参考资料的目录与页码，请忠实对照原文结构拆分章节，"
+        "并在每章的 notes 中标明对应资料名称与页码范围（如 P12–P35）。"
+        if textbooks
+        else ""
+    )
+    memory_rule = (
+        "\n学习材料附有该学科近期学习记忆，可结合学生当前薄弱卡点在对应章节的 milestone 或 notes 中突出验收重点。"
+        if learning_memory
+        else ""
+    )
+    if replace_not_started:
+        keep_rule = (
+            "existing_chapters 中列出的是需要保留的已有进度章节（学习中/待巩固/已掌握），"
+            "请勿重复这些章节，围绕课程目标与资料重新规划剩余需要学习的完整章节地图，序号从已有章节之后顺延。"
+            if existing_chapters
+            else "请围绕课程目标、基础、考期与参考资料，从第 1 章开始规划完整、循序渐进的章节地图。"
+        )
+    else:
+        keep_rule = (
+            "existing_chapters 中是当前已有章节，请保留它们不要重复输出，只生成需要补充或往后衔接的新章节，序号接续已有章节。"
+            if existing_chapters
+            else "请围绕课程目标、基础、考期与参考资料，从第 1 章开始规划完整、循序渐进的章节地图。"
+        )
+    return _build("chapters", f"""只规划课程的章节地图，不要输出每日任务（daily_tasks）。
+每章写清简洁的章节标题（title）、建议周次或阶段（week_range，如“第 1–2 周”）、可检验的达标标准（milestone）和补充说明（notes）。
+划分粒度适中（通常 4–12 章），按知识依赖由浅入深排列；考研侧重考点模块与题型覆盖，本科与自学兼顾概念体系与核心实战。
+{keep_rule}""" + book_rule + memory_rule,
+                  {"summary": "章节地图划分思路与学习顺序建议",
+                   "chapters": [{"order_index": 1, "title": "章节名称", "week_range": "第 1 周",
+                                 "milestone": "可检验的达标表现", "notes": "对应教材/资料页码与重点"}]},
+                  today=today, course=course, existing_chapters=existing_chapters,
+                  textbooks=textbooks or [], learning_memory=learning_memory, extra_notes=extra_notes)
+
+
 def build_handout_prompt(
     course: dict,
     chapter: dict | None,
@@ -92,6 +136,47 @@ def build_handout_prompt(
                    "interactive_htmls": []}, course=course, chapter=chapter, topic=topic, kind=kind,
                   day_label=day_label, due_errors=due_errors, textbook_material=textbook_material,
                   learning_memory=learning_memory, extra_requirements=extra_requirements)
+
+
+_FLASHCARD_FOCUS = {
+    "balanced": "兼顾核心概念、公式定理条件、关键推导思路与高频易错点。",
+    "formulas_theorems": (
+        "重点提炼核心公式、定理名称与成立条件、结论表达、常见变形及经典反例。"
+        "公式全部使用标准 LaTeX（$...$ 或 $$...$$）。正面考“写出公式、条件或反例”，"
+        "背面清晰列出结论与适用前提，把 2–5 个关键前提条件或核心术语逐字放入 cloze_keywords，避免拆散单个 LaTeX 符号。"
+    ),
+    "memorization": (
+        "专攻记忆性学科知识点（政治、历史、法学、医学、专业课背诵等）。"
+        "提炼核心定义、要点条数与口诀、时间、阶段、人物、核心论断与易混概念对比。"
+        "每张卡必须在 cloze_keywords 中提供 2–5 个逐字出现在 back_md 中的高频得分关键词，便于挖空背诵。"
+    ),
+    "exam_key_points": (
+        "专攻考前重点与高频考点。优先围绕资料中标注的重点、考点、易错点、简答和论述采分点与核心公式命题。"
+        "正面贴近真实考试设问，背面分条给清采分关键词并同步写入 cloze_keywords。"
+    ),
+}
+
+
+def build_flashcards_prompt(course, source_kind, source_material, count, extra_requirements,
+                            learning_memory=None, focus_mode="balanced", section_title=None) -> ProviderRequest:
+    section_rule = "请紧扣学习材料指定的章节制卡。" if section_title else ""
+    request = _build("flashcards", f"""面向大学课程与考研，从指定材料提取 {count} 张高价值的主动回忆闪卡。
+{_FLASHCARD_FOCUS[focus_mode]}{section_rule}
+结合学习记忆优先覆盖薄弱点，逐卡聚焦一个可自测的知识点，避免重复。忠实保留原材料的适用条件和符号。
+front_md 用简洁、无歧义的问题考查定理条件、公式、反例、关键证明思路或常见陷阱。公式用标准 LaTeX $...$ 或 $$...$$。
+back_md 给出独立可读的精炼答案或关键步骤。hint_md 可写一行记忆线索或第一步提示，也可以为 null。
+cloze_keywords 列出 2–5 个可挖空的术语、条件或关键短语，每个都必须逐字出现在 back_md 中，避免截取 LaTeX 片段。
+tags 给出 1–3 个简短标签。""",
+                  {"flashcards": [{"front_md": "罗尔定理对区间内部和端点值分别有什么要求？",
+                                   "back_md": "开区间内可导，两个端点函数值相等。",
+                                   "hint_md": "区分区间内部与边界。", "cloze_keywords": ["可导", "端点函数值相等"],
+                                   "tags": ["罗尔定理"]}]},
+                  course=course, source_kind=source_kind, source_material=source_material,
+                  focus_mode=focus_mode, section_title=section_title,
+                  count=count, learning_memory=learning_memory, extra_requirements=extra_requirements)
+    if section_title:
+        request.user_prompt = f"当前聚焦章节：{section_title}\n{request.user_prompt}"
+    return request
 
 
 def build_grading_prompt(
@@ -247,7 +332,8 @@ def build_handout_qa_prompt(
         if learning_memory
         else ""
     )
-    return _build(
+    clean_quote = quote.strip() if quote and quote.strip() else None
+    req = _build(
         "handout_qa",
         """学生正在阅读当前这篇讲义，遇到看不懂的地方实时向你发问。请立刻直接讲透，不要卖关子：
 1. 若学生附带了“划选原文片段(quote)”，紧扣该片段与讲义上下文符号约定作答，补全讲义跳过的中间推导、隐含前提或直觉动机；
@@ -255,12 +341,21 @@ def build_handout_qa_prompt(
 3. 唯一不剧透边界：若学生直接问的是讲义“综合练习”中尚未作答的题目，先点破题眼和第 1 步，不直接贴完整答案（除非学生明确要求直接看完整解答）；
 4. 回答简明清晰、排版易读，支持标准 LaTeX 公式和代码块；仅当图示能明显帮助理解时，附一段无外部依赖的内联 SVG/HTML 到 interactive_html，否则填 null。""" + memory_rule,
         {"reply_md": "清晰分步的实时答疑内容", "interactive_html": None},
+        student_question=question,
+        selected_quote=clean_quote,
         handout_title=handout.get("title"),
         day_label=handout.get("day_label"),
         kind=handout.get("kind"),
         handout_excerpt=body_md,
-        selected_quote=quote.strip() if quote and quote.strip() else None,
-        student_question=question,
         conversation_history=compact_history,
         learning_memory=learning_memory,
     )
+    focus_lines = [
+        "【本轮提问】",
+        f"讲义：《{handout.get('title') or ''}》（{handout.get('day_label') or ''}）",
+    ]
+    if clean_quote:
+        focus_lines.append(f"划选原文片段：{clean_quote}")
+    focus_lines.append(f"学生提问：{question}")
+    req.user_prompt = "\n".join(focus_lines) + "\n\n" + req.user_prompt
+    return req

@@ -31,6 +31,14 @@ const FIELD_LABELS: Record<string, string> = {
   mindmap_json: '导图',
   nodes: '导图节点',
   habit_label: '习惯标签',
+  front_md: '正面',
+  back_md: '背面',
+  hint_md: '提示',
+  cloze_keywords: '挖空词',
+  tags: '标签',
+  count: '数量',
+  start_page: '起始页',
+  end_page: '结束页',
 };
 
 /** FastAPI returns a string for business errors and a list for validation errors. */
@@ -100,6 +108,17 @@ export function withQuery(path: string, query: Query): string {
   return text ? `${path}?${text}` : path;
 }
 
+function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
 export const api = {
   get: <T>(path: string, query: Query = {}) => json<T>('GET', withQuery(path, query)),
   post: <T>(path: string, body: unknown = {}) => json<T>('POST', path, body),
@@ -126,15 +145,16 @@ export const api = {
       const payload = (await response.json()) as { message?: string };
       return payload.message ?? '当前环境无法生成 PDF。';
     }
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    saveBlob(await response.blob(), filename);
     return null;
+  },
+
+  /** Saves whatever comes back, JSON included, under the server's own file name. Returns that name. */
+  async save(path: string, fallbackName: string): Promise<string> {
+    const response = await send(path, { method: 'GET' });
+    const name = /filename="?([^";]+)"?/i.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+    saveBlob(await response.blob(), name);
+    return name;
   },
 };
 

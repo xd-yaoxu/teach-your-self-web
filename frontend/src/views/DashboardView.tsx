@@ -1,4 +1,4 @@
-import { ArrowRight, Check, ClipboardList, FilePlus2, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, ClipboardList, Clock, FilePlus2, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAppData } from '../app/data';
 import { useFeedback } from '../app/feedback';
@@ -11,8 +11,9 @@ import { Button, Empty, LinkButton, Loading, LoadError, Notice, SectionTitle, St
 import { api } from '../lib/api';
 import { addDays, cx, dayDiff, dueText, parseDay, relativeDay, shortDay, TASK_STATUS, weekday } from '../lib/format';
 import { useLoad } from '../lib/hooks';
+import { oneLine } from '../lib/markdown';
 import { href, navigate } from '../lib/router';
-import type { CourseOverview, Dashboard, ErrorItem, StudyLog, Task, TaskStatus } from '../lib/types';
+import type { CourseOverview, Dashboard, ErrorItem, NextAction, StudyLog, Task, TaskStatus } from '../lib/types';
 
 export default function DashboardView() {
   const { online } = useAppData();
@@ -61,11 +62,13 @@ export default function DashboardView() {
   const day = parseDay(data.today);
   const plan = [
     data.due_errors.length ? `${data.due_errors.length} 道错题等你复习` : '今天没有到期的错题',
+    data.due_flashcards_count > 0 && `${data.due_flashcards_count} 张闪卡到期`,
     todayTasks.length ? `排了 ${todayTasks.length} 项任务，约 ${minutes} 分钟` : '没有排任务',
-  ].join('，');
+  ].filter(Boolean).join('，');
 
   return (
     <div className="space-y-8">
+      {/* Phones put the next action right under the date, ahead of the score box. */}
       <header className="sheet grid xl:grid-cols-[minmax(0,1fr)_auto]">
         <div className="px-5 py-5 sm:px-7 sm:py-6">
           <h1 className="flex flex-wrap items-baseline gap-x-4 font-title leading-tight font-bold">
@@ -78,19 +81,27 @@ export default function DashboardView() {
           </p>
           <Button
             className="mt-4"
-            variant={loggedToday ? 'outline' : 'primary'}
             icon={<ClipboardList size={16} />}
             onClick={() => setLoggingToday(true)}
           >
             {loggedToday ? '今日已记 · 再补一笔' : '结束今日学习 · 写记录'}
           </Button>
         </div>
-        <dl className="score-box grid-cols-2 border-t border-line sm:grid-cols-4 xl:grid-cols-[repeat(4,8.5rem)] xl:border-t-0 xl:border-l">
-          <Stat size="lg" label="今日到期" value={`${data.due_errors.length} 题`} circled={data.due_errors.length > 0} />
+        <dl className="score-box grid-cols-2 border-t border-line max-xl:order-last sm:grid-cols-5 xl:grid-cols-[repeat(5,7.25rem)] xl:border-t-0 xl:border-l">
+          <Stat size="lg" label="到期错题" value={`${data.due_errors.length} 题`} circled={data.due_errors.length > 0} />
+          <div className="group relative grid transition-colors hover:!bg-well">
+            <Stat size="lg" label="到期闪卡" value={`${data.due_flashcards_count} 张`} circled={!data.due_errors.length && data.due_flashcards_count > 0} />
+            <a href={href('flashcards', null, data.due_flashcards_count ? { mode: 'due' } : {})} className="absolute inset-0 outline-offset-[-2px]" aria-label={data.due_flashcards_count ? `去翻今天到期的 ${data.due_flashcards_count} 张闪卡` : '打开记忆闪卡'}>
+              <ArrowRight size={14} className="absolute top-2.5 right-2.5 text-faint transition group-hover:translate-x-0.5 group-hover:text-pen" aria-hidden />
+            </a>
+          </div>
           <Stat size="lg" label="今日任务" value={`${minutes} 分钟`} />
           <Stat size="lg" label="活跃错题" value={`${activeCount} 题`} />
-          <Stat size="lg" label={exam ? `距${exam.subject}考试` : '最近考试'} value={exam ? `${exam.days_to_exam} 天` : '未安排'} />
+          <div className="grid max-sm:col-span-2">
+            <Stat size="lg" label={exam ? `距${exam.subject}考试` : '最近考试'} value={exam ? `${exam.days_to_exam} 天` : '未安排'} />
+          </div>
         </dl>
+        {data.next_action && <NextUp queue={data.action_queue?.length ? data.action_queue : [data.next_action]} />}
       </header>
 
       {data.is_sunday && (
@@ -164,7 +175,7 @@ export default function DashboardView() {
                           {log.mood_tag && <Tag tone="ok">{log.mood_tag}</Tag>}
                         </p>
                         {log.next_focus && (
-                          <p className="mt-1 line-clamp-2 text-[13px] text-muted">下次参考：{log.next_focus}</p>
+                          <Markdown inline className="mt-1 line-clamp-2 text-[13px] !leading-relaxed text-muted">{oneLine(`下次参考：${log.next_focus}`)}</Markdown>
                         )}
                       </div>
                     </li>
@@ -197,6 +208,58 @@ export default function DashboardView() {
         />
       )}
     </div>
+  );
+}
+
+const actionKey = (action: NextAction) => `${action.kind}|${action.route}`;
+
+/** The one thing to do now, already chosen. The runners-up are a click away and swap places with it. */
+function NextUp({ queue }: { queue: NextAction[] }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const current = queue.find((action) => actionKey(action) === picked) ?? queue[0];
+  const others = queue.filter((action) => action !== current);
+  return (
+    <section aria-label="今日下一项" className="border-t border-line bg-pen-soft/35 xl:col-span-2">
+      <div key={actionKey(current)} className="flex flex-wrap items-center gap-x-8 gap-y-4 px-5 py-5 sm:px-7" style={{ animation: 'appear 0.2s ease-out' }}>
+        <div className="min-w-0 flex-1 basis-72">
+          <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+            <span className="font-title text-[15px] font-bold text-ink">{current === queue[0] ? '今日下一项' : '改做这一项'}</span>
+            <Tag tone={current.urgency === 'high' ? 'bad' : current.urgency === 'normal' ? 'pen' : 'plain'}>{current.badge}</Tag>
+            {current.course_title && <span className="min-w-0 truncate">{current.course_title}</span>}
+          </p>
+          <h2 className="mt-2 font-title text-[22px] leading-snug font-bold break-words sm:text-[25px]">{current.title}</h2>
+          <p className="mt-1 text-sm text-pretty text-muted">{current.reason}</p>
+        </div>
+        <div className="flex items-center gap-4 max-sm:w-full">
+          <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-muted">
+            <Clock size={15} aria-hidden />
+            约 <span className="font-num text-[22px] leading-none font-bold text-ink">{current.estimated_minutes}</span> 分钟
+          </span>
+          <LinkButton variant="primary" href={current.route} className="!min-h-12 !px-6 !text-base !font-semibold max-sm:flex-1">
+            {current.cta_label}
+            <ArrowRight size={18} />
+          </LinkButton>
+        </div>
+      </div>
+      {others.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-t border-line px-3 py-2 text-[13px] sm:px-5">
+          <span className="px-2 text-muted">或者先做</span>
+          {others.map((action) => (
+            <button
+              key={actionKey(action)}
+              type="button"
+              title={action.reason}
+              onClick={() => setPicked(actionKey(action))}
+              className="flex min-h-8 max-w-full min-w-0 items-center gap-2 rounded-ctl px-2 text-left transition-colors hover:bg-sheet pointer-coarse:min-h-11"
+            >
+              <span className="shrink-0 text-muted">{action.badge}</span>
+              <span className="min-w-0 truncate font-medium text-pen">{action.title}</span>
+              <span className="shrink-0 text-faint">{action.estimated_minutes} 分钟</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -1,9 +1,11 @@
-import { ChevronRight, Download, FileDown, FilePlus2, MessageCircleQuestion, NotebookPen, Pencil, Printer, Sparkles, Trash2 } from 'lucide-react';
+import { ChevronRight, Download, Eye, FileDown, FilePlus2, Layers, MessageCircleQuestion, NotebookPen, Pencil, Printer, RotateCcw, Sparkles, SquareDashed, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useAppData } from '../app/data';
 import { useFeedback } from '../app/feedback';
 import { AnswerSheet } from '../components/AnswerSheet';
+import { useCloze } from '../components/Cloze';
 import { ErrorForm } from '../components/ErrorForm';
+import { FlashcardGenerateModal } from '../components/FlashcardGenerateModal';
 import { Fold } from '../components/Fold';
 import { GenerateHandout } from '../components/GenerateHandout';
 import { HandoutEditor } from '../components/HandoutEditor';
@@ -125,6 +127,8 @@ function Reader({ id }: { id: string }) {
   const { data: qa, setData: setQa } = useLoad(`handout-qa:${id}`, () => api.get<HandoutQa>(`/handouts/${id}/qa`));
   const [chapterTitle, setChapterTitle] = useState<string>('');
   const [editing, setEditing] = useState(false);
+  const [makingCards, setMakingCards] = useState(false);
+  const cloze = useCloze();
   const [pickingError, setPickingError] = useState(false);
   const [errorDraft, setErrorDraft] = useState<ErrorDraft | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -251,7 +255,7 @@ function Reader({ id }: { id: string }) {
   const ready = handout.compact_pdf_path && handout.loose_pdf_path;
   return (
     <div className="grid items-start gap-7 xl:grid-cols-[minmax(0,1fr)_12rem] print:!block">
-      <div className="mx-auto w-full max-w-[68rem] min-w-0 print:max-w-none">
+      <div className="group/cloze mx-auto w-full max-w-[68rem] min-w-0 print:max-w-none">
         <a href="#/handouts" className="no-print inline-flex min-h-9 items-center text-sm text-muted underline-offset-4 hover:text-pen hover:underline">返回讲义列表</a>
         <header className="mt-1 mb-5">
           <h1 className="font-title text-[28px] leading-tight font-bold sm:text-[36px]">{handout.title}</h1>
@@ -295,11 +299,37 @@ function Reader({ id }: { id: string }) {
           >
             收录错题
           </Button>
+          <Button size="sm" icon={<Layers size={15} />} onClick={() => setMakingCards(true)}>提炼闪卡</Button>
+          <Button
+            size="sm"
+            icon={<SquareDashed size={15} />}
+            aria-pressed={cloze.on}
+            className={cx(cloze.on && '!border-pen !bg-pen-soft !text-pen')}
+            onClick={() => cloze.setOn(!cloze.on)}
+          >
+            挖空背诵
+          </Button>
           <span className="ml-auto flex">
             <IconButton label="编辑讲义" onClick={() => setEditing(true)}><Pencil size={16} /></IconButton>
             <IconButton label="删除讲义" onClick={remove}><Trash2 size={16} /></IconButton>
           </span>
         </div>
+
+        {cloze.on && (
+          <div className="no-print sticky top-2 z-20 mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-ctl border border-pen/40 bg-sheet py-1.5 pr-1.5 pl-3.5 text-[13px] shadow-lift">
+            <span className="mr-auto min-w-0 text-muted">
+              <span className="hidden group-has-[.cloze]/cloze:inline">重点词已盖住，想好了再点开。</span>
+              <span className="group-has-[.cloze]/cloze:hidden">这份讲义没有加粗的重点词，编辑时加粗几处就能挖空。</span>
+            </span>
+            <span className="flex">
+              <span className="hidden group-has-[.cloze]/cloze:flex">
+                <Button size="sm" variant="ghost" icon={<Eye size={14} />} disabled={cloze.all} onClick={cloze.showAll}>全部显示</Button>
+                <Button size="sm" variant="ghost" icon={<RotateCcw size={14} />} onClick={cloze.again}>重新挖空</Button>
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => cloze.setOn(false)}>退出</Button>
+            </span>
+          </div>
+        )}
 
         {noCompiler && (
           <Notice
@@ -329,10 +359,10 @@ function Reader({ id }: { id: string }) {
               segment.answer ? (
                 <Fold key={index} label={segment.heading} hint="先独立做完，再来核对" className="answers print-break my-8" >
                   <div className="md"><h2 className="!mt-0">{segment.heading}</h2></div>
-                  <Markdown className="mt-4">{segment.markdown}</Markdown>
+                  <Markdown className="mt-4" {...cloze.props}>{segment.markdown}</Markdown>
                 </Fold>
               ) : (
-                <Markdown key={index} className={cx(index > 0 && 'mt-8')}>{segment.markdown}</Markdown>
+                <Markdown key={index} className={cx(index > 0 && 'mt-8')} {...cloze.props}>{segment.markdown}</Markdown>
               ),
             )}
           </div>
@@ -344,6 +374,7 @@ function Reader({ id }: { id: string }) {
       <Contents root={article} version={handout.updated_at} />
 
       {editing && <HandoutEditor handout={handout} onClose={() => setEditing(false)} onSaved={setData} />}
+      {makingCards && <FlashcardGenerateModal preset={{ source: 'handout', courseId: handout.course_id, handoutId: handout.id }} onClose={() => setMakingCards(false)} />}
 
       {pickingError && (
         <Modal

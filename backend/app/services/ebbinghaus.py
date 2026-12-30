@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 from ..database import rows
+from .learning_memory import collect_day_activity
 
 EBBINGHAUS_OFFSETS = (1, 3, 7, 15, 30)
 REVIEW_LABELS = {
@@ -54,6 +55,78 @@ def sprint_active(override: dict | None, today: date) -> bool:
     return (not start or start <= today.isoformat()) and (not end or end >= today.isoformat())
 
 
+def _action_queue(conn, iso, tasks, due, flashcards, card_count, overview):
+    queue = []
+    seen = set()
+
+    def add(kind, urgency, badge, title, reason, cta, route, minutes, source=None):
+        if len(queue) >= 3 or (kind, route) in seen:
+            return
+        seen.add((kind, route))
+        queue.append(dict(kind=kind, urgency=urgency, badge=badge, title=title, reason=reason,
+                          cta_label=cta, route=route, estimated_minutes=minutes,
+                          course_id=source["course_id"] if source else None,
+                          course_title=source["course_title"] if source else None))
+
+    def add_task(status):
+        task = next((t for t in tasks if t["status"] == status and t["scheduled_date"] <= iso), None)
+        if not task:
+            return
+        route = (f"#/handouts/{task['handout_id']}" if task["handout_id"]
+                 else f"#/courses/{task['course_id']}")
+        if status == "in_progress":
+            add("task_in_progress", "high", "进行中任务", task["topic"], "接着上次的进度完成本节任务。",
+                "继续完成", route, task["estimated_minutes"], task)
+        else:
+            late = task["scheduled_date"] < iso
+            add("task_due", "high" if late else "normal", "逾期任务" if late else "今日任务",
+                task["topic"], f"原计划于 {task['scheduled_date']} 完成。" if late else "这是今天的学习计划。",
+                "去开始", route, task["estimated_minutes"], task)
+
+    add_task("in_progress")
+    if due:
+        e = due[0]
+        overdue = f"，这道题已逾期 {e['overdue_days']} 天" if e["overdue_days"] else ""
+        add("due_error", "high", "到期错题", f"复习 {e['code']} · {e['error_type']}",
+            f"共有 {len(due)} 道错题到期{overdue}。", "立刻复习", f"#/errors/{e['id']}",
+            min(30, max(5, len(due) * 5)), e)
+    if card_count:
+        top = flashcards[0]
+        add("due_flashcard", "high" if card_count >= 5 else "normal", "记忆闪卡",
+            f"翻完今日 {card_count} 张到期闪卡", f"先从「{top['course_title']}」的 {top['count']} 张开始。",
+            "开始翻卡", "#/flashcards?mode=due", min(20, max(3, card_count)), top)
+    add_task("pending")
+    if len(queue) < 3:
+        handout = conn.execute("""
+            SELECT h.id, h.title, h.course_id, c.title AS course_title
+            FROM handouts h JOIN courses c ON c.id=h.course_id
+            WHERE h.status='pending_verification' ORDER BY h.updated_at DESC, h.created_at DESC LIMIT 1
+        """).fetchone()
+        if handout:
+            add("handout_pending", "normal", "待核验讲义", handout["title"], "对照讲义检查本节练习。",
+                "打开讲义", f"#/handouts/{handout['id']}", 20, handout)
+    if len(queue) < 3:
+        session = conn.execute("""
+            SELECT s.id, s.title, s.course_id, c.title AS course_title
+            FROM tutor_sessions s LEFT JOIN courses c ON c.id=s.course_id
+            WHERE s.kind='socratic' AND s.stage<3 ORDER BY s.updated_at DESC, s.created_at DESC LIMIT 1
+        """).fetchone()
+        if session:
+            add("socratic_open", "normal", "未完导学", session["title"], "上次的推导还有步骤待完成。",
+                "继续推导", f"#/socratic/{session['id']}", 10, session)
+    if len(queue) < 3 and not conn.execute("SELECT 1 FROM study_logs WHERE log_date=?", (iso,)).fetchone():
+        counts = collect_day_activity(conn, iso)["counts"]
+        if any(value for key, value in counts.items() if key != "tasks_total"):
+            add("write_study_log", "low", "每日收尾", "写今日学习记录",
+                "把今天的进展与卡点沉淀下来，下次 AI 备课更懂你。", "生成记录", "#/logs?new=1", 3)
+    if not queue and overview:
+        course = overview[0]
+        add("plan_course", "low", "开始学习", f"为「{course['title']}」推进下一节",
+            "选定下一节的学习目标。", "进入课程", f"#/courses/{course['id']}", course["daily_minutes"],
+            {"course_id": course["id"], "course_title": course["title"]})
+    return queue
+
+
 def compute_dashboard_summary(conn, today: date) -> dict:
     iso = today.isoformat()
     sunday = today.weekday() == 6
@@ -100,6 +173,15 @@ def compute_dashboard_summary(conn, today: date) -> dict:
     tasks = rows(conn, """
         SELECT t.*, c.title AS course_title FROM daily_tasks t JOIN courses c ON c.id=t.course_id
         WHERE t.status IN ('pending','in_progress') ORDER BY t.scheduled_date, t.created_at, t.id LIMIT 10""")
+    flashcards = rows(conn, """
+        SELECT f.course_id, c.title AS course_title, COUNT(*) AS count
+        FROM flashcards f JOIN courses c ON c.id=f.course_id
+        WHERE f.status='active' AND (f.next_review_date IS NULL OR f.next_review_date<=?)
+        GROUP BY f.course_id ORDER BY count DESC, f.course_id""", (iso,))
+    card_count = sum(item["count"] for item in flashcards)
+    queue = _action_queue(conn, iso, tasks, due, flashcards, card_count, overview)
     return dict(today=iso, is_sunday=sunday, weekly_review_prompt=prompt, due_errors=due,
+                due_flashcards_count=card_count, due_flashcards_by_course=flashcards,
+                next_action=queue[0] if queue else None, action_queue=queue,
                 high_frequency_alerts=frequent, careless_habit_alerts=habits,
                 chapter_check_suggestions=suggestions, courses_overview=overview, upcoming_tasks=tasks)

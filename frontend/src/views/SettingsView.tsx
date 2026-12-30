@@ -4,6 +4,7 @@ import { useAppData } from '../app/data';
 import { useFeedback } from '../app/feedback';
 import { canInstall, promptInstall } from '../app/install';
 import type { Theme } from '../app/theme';
+import { BackupSection } from '../components/BackupSection';
 import { ThemeSwitch } from '../components/Shell';
 import {
   Button, Checkbox, Empty, IconButton, Loading, LoadError, Modal, Notice, PageHeader, SectionTitle, Select, Tag, TextInput,
@@ -53,6 +54,7 @@ export default function SettingsView({ theme, setTheme }: { theme: Theme; setThe
           </div>
         </section>
       </div>
+      <BackupSection />
       <DemoData />
     </div>
   );

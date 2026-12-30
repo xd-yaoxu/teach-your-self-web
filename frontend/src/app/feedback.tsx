@@ -125,7 +125,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
           <div className="text-sm leading-relaxed text-muted">{question.body}</div>
         </Modal>
       )}
-      <div className="no-print pointer-events-none fixed inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[80] flex flex-col gap-2 sm:top-auto sm:right-5 sm:bottom-5 sm:left-auto sm:w-96">
+      <div className="no-print pointer-events-none fixed inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[80] flex flex-col gap-2 sm:top-5 sm:right-5 sm:left-auto sm:w-96">
         {toasts.map((item) => (
           <Toast key={item.id} toast={item} onClose={() => setToasts((current) => current.filter((other) => other.id !== item.id))} />
         ))}

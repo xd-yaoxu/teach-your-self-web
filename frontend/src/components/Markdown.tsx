@@ -1,5 +1,7 @@
 import { Check, Copy } from 'lucide-react';
-import { memo, useRef, useState, type ComponentPropsWithoutRef } from 'react';
+import {
+  createContext, memo, useContext, useMemo, useRef, useState, type ComponentPropsWithoutRef, type KeyboardEvent, type MouseEvent,
+} from 'react';
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeKatex from 'rehype-katex';
@@ -78,6 +80,111 @@ function rehypeQuestionEnds() {
   };
 }
 
+/** Bold text that names a part of the page instead of something to remember: "【证明】1.", "（2）", "错因：". */
+const LABELS = [
+  /^【[^】]+】\s*[\w\-–.（）()]*\s*[.．、:：]?$/,
+  /^(?:\d+(?:[-–.]\d+)*\s*[.．、:：]|[（(]\d+[）)]\s*[.．、:：]?)$/,
+  /^(?:错因|我的错步|正确思路|思路|定义|定理|性质|推论|引理|证明?|解答?|解析|分析|例题?|注意?|提示|答案|结论|小结|总结|步骤)\s*\d*\s*[.．、:：]?$/,
+];
+const isLabel = (text: string) => LABELS.some((label) => label.test(text.trim()));
+
+/** Code blocks stay whole, links stay clickable, and nothing may reach inside a rendered formula. */
+const isOpaque = (node: Node) => {
+  const classes = node.properties?.className;
+  return node.tagName === 'pre' || node.tagName === 'a' || (Array.isArray(classes) && classes.some((name) => String(name).startsWith('katex')));
+};
+
+const blank = (children: Node[]): Node => ({ type: 'element', tagName: 'mark', properties: {}, children });
+
+/** One pattern for all keywords, longest first. Latin words must match whole, so "ln" is not found inside "plane". */
+function keywordPattern(keywords: string[]): RegExp {
+  const parts = [...keywords]
+    .sort((a, b) => b.length - a.length)
+    .map((word) => {
+      const text = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return `${/^[A-Za-z0-9]/.test(word) ? '(?<![A-Za-z0-9])' : ''}${text}${/[A-Za-z0-9]$/.test(word) ? '(?![A-Za-z0-9])' : ''}`;
+    });
+  return new RegExp(`(${parts.join('|')})`);
+}
+
+/** Wraps every keyword found in plain text and reports how many there were. */
+function blankKeywords(node: Node, pattern: RegExp): number {
+  if (!node.children || isOpaque(node)) return 0;
+  let found = 0;
+  node.children = node.children.flatMap((child) => {
+    if (child.type !== 'text' || !child.value) {
+      found += blankKeywords(child, pattern);
+      return [child];
+    }
+    // The capture group puts the matches at the odd positions.
+    const pieces = child.value.split(pattern);
+    found += (pieces.length - 1) / 2;
+    return pieces.flatMap((value, index): Node[] => {
+      if (!value) return [];
+      return [index % 2 ? blank([{ type: 'text', value }]) : { type: 'text', value }];
+    });
+  });
+  return found;
+}
+
+/** Headings keep their bold words, because the table of contents is read from them. */
+function blankStrong(node: Node): void {
+  for (const child of node.children ?? []) {
+    if (child.type !== 'element' || isOpaque(child) || /^h[1-6]$/.test(child.tagName ?? '')) continue;
+    if (child.tagName !== 'strong') blankStrong(child);
+    else if (child.children?.length && !isLabel(textOf(child))) child.children = [blank(child.children)];
+  }
+}
+
+/** Runs last. Markdown never produces <mark> on its own, so the element can stand for a blank. */
+function rehypeCloze({ keywords }: { keywords: string[] }) {
+  return (tree: Node) => {
+    if (keywords.length && blankKeywords(tree, keywordPattern(keywords))) return;
+    blankStrong(tree);
+  };
+}
+
+const ClozeContext = createContext({ all: false, round: 0 });
+
+/**
+ * One blank. Hidden words keep their place in the page as transparent text, so line breaks do not move,
+ * a selection still quotes the full sentence, and paper shows everything.
+ */
+function ClozeBlank({ children }: ComponentPropsWithoutRef<'mark'> & { node?: unknown }) {
+  const { all, round } = useContext(ClozeContext);
+  // A new round or "show all" outdates the choice made here, without an effect or a flash.
+  const stamp = `${round}|${all}`;
+  const [choice, setChoice] = useState({ stamp, open: all });
+  const open = choice.stamp === stamp ? choice.open : all;
+  const toggle = () => setChoice({ stamp, open: !open });
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      aria-pressed={open}
+      aria-label={open ? undefined : '挖空，点击揭晓'}
+      title={open ? '点击重新遮住' : '点击揭晓'}
+      className="cloze"
+      onClick={(event: MouseEvent<HTMLSpanElement>) => {
+        event.stopPropagation();
+        // The end of a drag selection also arrives as a click.
+        if (window.getSelection()?.isCollapsed === false) return;
+        toggle();
+        // Give the keyboard back to the page after a mouse click. Clicks made with a key report 0.
+        if (event.detail > 0) event.currentTarget.blur();
+      }}
+      onKeyDown={(event: KeyboardEvent<HTMLSpanElement>) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggle();
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
 function CodeBlock({ node, children, className, ...rest }: ComponentPropsWithoutRef<'pre'> & { node?: unknown }) {
   const pre = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
@@ -109,6 +216,7 @@ function CodeBlock({ node, children, className, ...rest }: ComponentPropsWithout
 
 const components: Components = {
   pre: CodeBlock,
+  mark: ClozeBlank,
   table: ({ node: _, className, ...props }) => (
     <div className={cx('table-scroll', className)} tabIndex={0}>
       <table {...props} />
@@ -143,12 +251,42 @@ const rehypePlugins = [
   rehypeQuestionEnds,
 ] as Options['rehypePlugins'];
 
-export const Markdown = memo(function Markdown({ children, className, inline }: { children: string; className?: string; inline?: boolean }) {
+/** Parsing is the slow part, so revealing blanks must not repeat it. `cloze` holds one keyword per line, or null when off. */
+const Rendered = memo(function Rendered({ text, cloze }: { text: string; cloze: string | null }) {
+  const plugins = useMemo(
+    () =>
+      cloze === null
+        ? rehypePlugins
+        : ([...(rehypePlugins ?? []), [rehypeCloze, { keywords: cloze.split('\n').filter(Boolean) }]] as Options['rehypePlugins']),
+    [cloze],
+  );
   return (
-    <div className={cx('md', inline && 'md-inline', className)}>
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
-        {normalizeMath(children)}
-      </ReactMarkdown>
-    </div>
+    <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={plugins} components={components}>
+      {normalizeMath(text)}
+    </ReactMarkdown>
   );
 });
+
+export interface ClozeProps {
+  /** Turns words into blanks that open one by one. */
+  cloze?: boolean;
+  /** What to blank. Without keywords, or when none of them occurs, the bold words are used. */
+  clozeKeywords?: string[];
+  clozeRevealAll?: boolean;
+  /** Change it to cover everything again. */
+  clozeResetKey?: number;
+}
+
+export function Markdown({
+  children, className, inline, cloze = false, clozeKeywords, clozeRevealAll = false, clozeResetKey = 0,
+}: ClozeProps & { children: string; className?: string; inline?: boolean }) {
+  const mode = useMemo(() => ({ all: clozeRevealAll, round: clozeResetKey }), [clozeRevealAll, clozeResetKey]);
+  return (
+    <div className={cx('md', inline && 'md-inline', className)}>
+      {/* Always present, so switching blanks on keeps the existing page elements. */}
+      <ClozeContext.Provider value={mode}>
+        <Rendered text={children} cloze={cloze ? (clozeKeywords ?? []).map((word) => word.trim()).join('\n') : null} />
+      </ClozeContext.Provider>
+    </div>
+  );
+}

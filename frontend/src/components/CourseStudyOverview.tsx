@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { cx, shortDay, weekday } from '../lib/format';
 import { useLoad } from '../lib/hooks';
+import { oneLine } from '../lib/markdown';
 import { href } from '../lib/router';
 import type { AllCoursesOverview, CourseStudyOverview, StudyMilestone, StudyTimelinePoint } from '../lib/types';
 import type { HandoutPreset } from './GenerateHandout';
@@ -229,7 +230,7 @@ export function CourseStudyOverviewPanel({
                 empty="目前没有待攻克的持续卡点或活跃错因，继续保持。"
                 points={snap.persistent_weak_points.slice(0, 6).map((item) => (
                   <>
-                    {item.point}
+                    <Markdown inline className="!inline !leading-normal">{item.point}</Markdown>
                     {item.mentions > 1 && <Tag tone="bad" className="ml-1.5 !bg-sheet">提及 {item.mentions} 次</Tag>}
                   </>
                 ))}
@@ -449,9 +450,9 @@ export function AllCoursesOverviewPanel({
                   </Tag>
                 </div>
 
-                <p className="mt-3 line-clamp-2 text-[13px] leading-relaxed text-muted">
-                  {snap.latest_next_focus ? `下次参考：${highlight}` : snap.persistent_weak_points.length ? `重点卡点：${highlight}` : highlight}
-                </p>
+                <Markdown inline className="mt-3 line-clamp-2 text-[13px] !leading-relaxed text-muted">
+                  {oneLine(snap.latest_next_focus ? `下次参考：${highlight}` : snap.persistent_weak_points.length ? `重点卡点：${highlight}` : highlight)}
+                </Markdown>
               </button>
             );
           })}

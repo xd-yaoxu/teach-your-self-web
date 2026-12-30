@@ -11,6 +11,7 @@ const DashboardView = lazy(() => import('./views/DashboardView'));
 const CoursesView = lazy(() => import('./views/CoursesView'));
 const HandoutsView = lazy(() => import('./views/HandoutsView'));
 const ErrorsView = lazy(() => import('./views/ErrorsView'));
+const FlashcardsView = lazy(() => import('./views/FlashcardsView'));
 const SocraticView = lazy(() => import('./views/SocraticView'));
 const ExamView = lazy(() => import('./views/ExamView'));
 const LogsView = lazy(() => import('./views/LogsView'));
@@ -21,6 +22,7 @@ const TITLES: Record<string, string> = {
   courses: '课程与计划',
   handouts: '讲义工坊',
   errors: '错题本',
+  flashcards: '记忆闪卡',
   socratic: '苏格拉底导学',
   exam: '试卷复盘',
   logs: '学习记录',
@@ -29,14 +31,15 @@ const TITLES: Record<string, string> = {
 
 export default function App() {
   const { theme, setTheme } = useTheme();
-  const { view, id } = useRoute();
+  const { view, id, query } = useRoute();
+  const mode = query.get('mode');
 
   useEffect(() => {
     document.title = `${TITLES[view] ?? '学习看板'} · Teach Your Self`;
   }, [view]);
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [view, id]);
+  }, [view, id, mode]);
 
   return (
     <FeedbackProvider>
@@ -47,6 +50,7 @@ export default function App() {
               {view === 'courses' ? <CoursesView />
                 : view === 'handouts' ? <HandoutsView />
                 : view === 'errors' ? <ErrorsView />
+                : view === 'flashcards' ? <FlashcardsView />
                 : view === 'socratic' ? <SocraticView />
                 : view === 'exam' ? <ExamView />
                 : view === 'logs' ? <LogsView />

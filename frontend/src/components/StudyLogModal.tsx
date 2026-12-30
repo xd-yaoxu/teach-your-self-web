@@ -5,7 +5,9 @@ import { useAppData } from '../app/data';
 import { useFeedback } from '../app/feedback';
 import { api, errorText } from '../lib/api';
 import { cx, today } from '../lib/format';
+import { oneLine } from '../lib/markdown';
 import type { ProviderName, StudyLog, StudyLogResponse, TodayActivityResponse } from '../lib/types';
+import { Markdown } from './Markdown';
 import { ProviderPicker } from './ProviderPicker';
 import { Button, Modal, Notice, Select, Tag, TextArea, TextInput } from './ui';
 
@@ -237,13 +239,13 @@ export function StudyLogModal({
               <summary className="cursor-pointer py-1 hover:text-ink">查看当日足迹明细</summary>
               <ul className="mt-1.5 space-y-1 border-t border-line pt-2">
                 {activityData.activity.handouts_touched.map((h) => (
-                  <li key={h.id}>讲义：{h.day_label}《{h.title}》{h.score_summary ? `（${h.score_summary}）` : ''}</li>
+                  <li key={h.id}><Markdown inline>{oneLine(`讲义：${h.day_label}《${h.title}》${h.score_summary ? `（${h.score_summary}）` : ''}`)}</Markdown></li>
                 ))}
                 {activityData.activity.socratic_sessions.map((s) => (
-                  <li key={s.id}>导学：{s.title}（第 {s.stage} 阶段）</li>
+                  <li key={s.id}><Markdown inline>{oneLine(`导学：${s.title}（第 ${s.stage} 阶段）`)}</Markdown></li>
                 ))}
                 {activityData.activity.errors_added.map((e) => (
-                  <li key={e.id}>新增错题：{e.code}【{e.error_type}】{e.root_cause}</li>
+                  <li key={e.id}><Markdown inline>{oneLine(`新增错题：${e.code}【${e.error_type}】${e.root_cause}`)}</Markdown></li>
                 ))}
                 {activityData.activity.tasks_today.filter((t) => t.status === 'completed').map((t) => (
                   <li key={t.id}>已完成任务：{t.day_label} {t.topic}</li>

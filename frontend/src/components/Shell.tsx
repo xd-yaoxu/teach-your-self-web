@@ -1,11 +1,13 @@
 import {
-  BookOpen, CalendarCheck, CircleHelp, ClipboardList, Ellipsis, FileCheck2, Library, Monitor, Moon, NotebookPen, Settings2, Sun, type LucideIcon,
+  BookOpen, CalendarCheck, CircleHelp, ClipboardList, Ellipsis, FileCheck2, Layers, Library, Monitor, Moon, NotebookPen, Search, Settings2, Sun, type LucideIcon,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useAppData } from '../app/data';
 import type { Theme } from '../app/theme';
 import { cx } from '../lib/format';
 import { href, useRoute } from '../lib/router';
+import { GlobalSearchModal } from './GlobalSearchModal';
+import { Kbd, MOD_KEY } from './Kbd';
 import { TodayCard } from './TodayCard';
 import { Modal } from './ui';
 
@@ -21,6 +23,7 @@ const NAV: NavItem[] = [
   { view: 'courses', label: '课程与计划', short: '课程', icon: Library },
   { view: 'handouts', label: '讲义工坊', short: '讲义', icon: BookOpen },
   { view: 'errors', label: '错题本', short: '错题', icon: NotebookPen },
+  { view: 'flashcards', label: '记忆闪卡', short: '闪卡', icon: Layers },
   { view: 'socratic', label: '苏格拉底导学', short: '导学', icon: CircleHelp },
   { view: 'exam', label: '试卷复盘', short: '复盘', icon: FileCheck2 },
   { view: 'logs', label: '学习记录', short: '记录', icon: ClipboardList },
@@ -67,13 +70,42 @@ export function Connection() {
   );
 }
 
+function SearchButton({ onClick, className }: { onClick: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-keyshortcuts="Control+K Meta+K"
+      onClick={onClick}
+      className={cx('flex items-center gap-2.5 rounded-ctl border border-line-strong bg-sheet text-left text-sm text-muted shadow-press transition-colors hover:border-pen hover:text-ink', className)}
+    >
+      <Search size={16} className="shrink-0 text-pen" />
+      <span className="min-w-0 flex-1 truncate">搜索全部内容</span>
+      <Kbd className="text-faint">{MOD_KEY} K</Kbd>
+    </button>
+  );
+}
+
 export function Shell({ children, theme, setTheme }: { children: ReactNode; theme: Theme; setTheme: (theme: Theme) => void }) {
   const { view, id } = useRoute();
   const { online, reloadHealth } = useAppData();
   const [more, setMore] = useState(false);
-  const primary = NAV.slice(0, 4);
-  const rest = NAV.slice(4);
+  const [searching, setSearching] = useState(false);
+  const primary = NAV.slice(0, 5);
+  const rest = NAV.slice(5);
   const wideHandout = view === 'handouts' && Boolean(id);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key?.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      // Always taken, because browsers use it for the address bar. Another open dialog may hold unsaved text, so it stays.
+      event.preventDefault();
+      const occupied = document.querySelector('[aria-modal="true"]') !== null;
+      setSearching((open) => !open && !occupied);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
     <div className="lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)] print:!block">
@@ -82,10 +114,11 @@ export function Shell({ children, theme, setTheme }: { children: ReactNode; them
       </a>
 
       <aside className="no-print sticky top-0 seal-line hidden h-dvh flex-col px-4 py-6 lg:flex short:py-4">
-        <a href="#/dashboard" className="mb-8 flex items-center gap-2.5 rounded-ctl px-1.5 short:mb-5">
+        <a href="#/dashboard" className="mb-5 flex items-center gap-2.5 rounded-ctl px-1.5 short:mb-3">
           <img src="/icon.svg" alt="" className="size-9" />
           <span className="font-title text-base leading-none font-bold whitespace-nowrap">Teach Your Self</span>
         </a>
+        <SearchButton onClick={() => setSearching(true)} className="mb-4 min-h-9 w-full shrink-0 pr-2 pl-2.5 short:mb-2" />
         <nav aria-label="主导航" className="-mx-1 flex-1 space-y-1 overflow-y-auto p-1">
           {NAV.map(({ view: target, label, icon: Icon }) => {
             const active = view === target;
@@ -95,7 +128,7 @@ export function Shell({ children, theme, setTheme }: { children: ReactNode; them
                 href={href(target)}
                 aria-current={active ? 'page' : undefined}
                 className={cx(
-                  'flex min-h-10 items-center gap-3 rounded-ctl px-2.5 text-[15px] transition-colors short:min-h-9',
+                  'flex min-h-10 items-center gap-3 rounded-ctl px-2.5 text-[15px] transition-colors short:min-h-8',
                   active ? 'bg-sheet font-bold text-ink shadow-press dark:bg-well' : 'text-muted hover:bg-sheet/60 hover:text-ink',
                   target === 'settings' && 'mt-4 short:mt-2',
                 )}
@@ -122,11 +155,14 @@ export function Shell({ children, theme, setTheme }: { children: ReactNode; them
             </button>
           </div>
         )}
+        <div className="no-print px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 lg:hidden">
+          <SearchButton onClick={() => setSearching(true)} className="min-h-11 w-full px-3.5" />
+        </div>
         <main
           id="main"
           tabIndex={-1}
           className={cx(
-            'mx-auto px-4 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(6.5rem+env(safe-area-inset-bottom))] outline-none sm:px-6 lg:px-10 lg:pt-9 lg:pb-20 print:max-w-none print:p-0',
+            'mx-auto px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] outline-none sm:px-6 lg:px-10 lg:pt-9 lg:pb-20 print:max-w-none print:p-0',
             wideHandout ? 'max-w-[92rem]' : 'max-w-[78rem]',
           )}
         >
@@ -134,7 +170,7 @@ export function Shell({ children, theme, setTheme }: { children: ReactNode; them
         </main>
       </div>
 
-      <nav aria-label="主导航" className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-sheet/92 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_20px_-12px_rgb(0_0_0/0.25)] backdrop-blur-md lg:hidden">
+      <nav aria-label="主导航" className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-sheet/92 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_20px_-12px_rgb(0_0_0/0.25)] backdrop-blur-md lg:hidden">
         {primary.map(({ view: target, short, icon: Icon }) => {
           const active = view === target;
           return (
@@ -162,8 +198,16 @@ export function Shell({ children, theme, setTheme }: { children: ReactNode; them
         </button>
       </nav>
 
+      {searching && <GlobalSearchModal onClose={() => setSearching(false)} />}
       {more && (
         <Modal title="更多" size="sm" onClose={() => setMore(false)}>
+          <SearchButton
+            onClick={() => {
+              setMore(false);
+              setSearching(true);
+            }}
+            className="mb-3 min-h-11 w-full px-3.5"
+          />
           <div className="space-y-1">
             {rest.map(({ view: target, label, icon: Icon }) => (
               <a

@@ -3,7 +3,7 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 /* Laptop-height windows: the sidebar tightens up so today's card still fits under the menu. */
-@custom-variant short (@media (max-height: 829px));
+@custom-variant short (@media (max-height: 949px));
 
 /* KaTeX's own Computer Modern, limited to Latin and digits so Chinese punctuation keeps its native width. */
 @font-face {
@@ -131,6 +131,8 @@
     font-family: var(--font-sans);
     font-size: 15px;
     line-height: 1.6;
+    /* File names without a space must not push a dialog or a notice wider than a phone. */
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
   }
@@ -434,6 +436,70 @@
   margin: 0;
 }
 
+/* A word to recall. Covered, it is a strip of blue tape; opened, it is highlighted like any marked word. */
+.cloze {
+  border-radius: 3px;
+  padding-inline: 0.15em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  cursor: pointer;
+}
+.cloze[aria-pressed="true"] {
+  background: linear-gradient(var(--hl), var(--hl)) 0 82% / 100% 0.5em no-repeat;
+  animation: appear 0.2s ease-out;
+}
+.cloze[aria-pressed="false"] {
+  background: var(--pen-soft);
+  box-shadow: inset 0 -1.5px 0 var(--pen);
+}
+.cloze[aria-pressed="false"]:hover {
+  background: color-mix(in oklab, var(--pen-soft) 82%, var(--pen));
+}
+/* Formulas draw their fraction bars and roots in the text colour, so this hides them too. */
+.cloze[aria-pressed="false"],
+.cloze[aria-pressed="false"] * {
+  color: transparent !important;
+}
+.cloze[aria-pressed="false"] code {
+  background: none;
+}
+/* Selecting must not give the answer away. */
+.cloze[aria-pressed="false"]::selection,
+.cloze[aria-pressed="false"] *::selection {
+  background: var(--pen);
+  color: transparent;
+}
+
+/* Flashcard. Both faces share one grid cell, and the reduced-motion rule below turns the flip into a cut. */
+.flip {
+  perspective: 1800px;
+}
+.flip-card {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.flip-card[data-flipped="true"] {
+  transform: rotateY(180deg);
+}
+.flip-face {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.flip-back {
+  transform: rotateY(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .flip-card {
+    transition: none;
+  }
+}
+
 .code-block {
   overflow: hidden;
   border: 1px solid var(--line);
@@ -555,6 +621,16 @@
   }
   .md :is(h1, h2, h3, h4) {
     break-after: avoid;
+  }
+  /* Paper always gets the full text, whatever is covered on screen. */
+  .cloze[aria-pressed] {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .cloze[aria-pressed],
+  .cloze[aria-pressed] * {
+    color: inherit !important;
   }
   .md :is(p, li) {
     orphans: 3;

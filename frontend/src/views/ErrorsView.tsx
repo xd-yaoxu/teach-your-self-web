@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Copy, FileDown, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Copy, FileDown, Layers, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useAi } from '../app/ai';
@@ -17,7 +17,7 @@ import { cx, dueText, REVIEW_LABEL, safeFilename, stamp, toText, today } from '.
 import { copyText, useLoad, useStored } from '../lib/hooks';
 import { printPage } from '../lib/print';
 import { href, navigate, useRoute } from '../lib/router';
-import type { AdaptedQuestion, AdaptResponse, CarelessLog, CarelessLogCreated, ErrorItem, ProviderName } from '../lib/types';
+import type { AdaptedQuestion, AdaptResponse, CarelessLog, CarelessLogCreated, ErrorItem, Flashcard, ProviderName } from '../lib/types';
 
 type Tab = 'book' | 'careless';
 
@@ -173,6 +173,7 @@ function Detail({ id, onChanged, onDeleted }: { id: string; onChanged: (item: Er
   const { toast, fail, confirm } = useFeedback();
   const { data: item, error, reload, setData } = useLoad(id, () => api.get<ErrorItem>(`/errors/${id}`));
   const [editing, setEditing] = useState(false);
+  const [converting, setConverting] = useState(false);
 
   const back = <a href="#/errors" className="no-print mb-2 inline-flex min-h-9 items-center text-sm text-muted underline-offset-4 hover:text-pen hover:underline lg:hidden">返回错题列表</a>;
   if (!item) return <>{back}{error ? <LoadError message={error} onRetry={reload} /> : <div className="sheet"><Loading rows={6} /></div>}</>;
@@ -200,6 +201,23 @@ function Detail({ id, onChanged, onDeleted }: { id: string; onChanged: (item: Er
     }
   };
 
+  const toFlashcard = async () => {
+    setConverting(true);
+    try {
+      const { flashcard, already_exists: exists } = await api.post<{ flashcard: Flashcard; already_exists: boolean }>(`/flashcards/from-error/${id}`, { allow_duplicate: false });
+      toast({
+        tone: exists ? 'info' : 'ok',
+        title: exists ? `${item.code} 已经有闪卡了` : `${item.code} 已转为闪卡`,
+        body: exists ? '不用再做一张，直接去翻就行。' : '题干在正面，错因和思路在背面，今天就能翻。',
+        action: { label: '去翻这张卡', onClick: () => navigate(href('flashcards', flashcard.id)) },
+      });
+    } catch (reason) {
+      fail(reason, '没有转成闪卡');
+    } finally {
+      setConverting(false);
+    }
+  };
+
   const pending = item.ebbinghaus_schedule.some((node) => !node.result);
   const early = item.status === 'active' && item.next_review_date !== null && item.next_review_date > today();
   return (
@@ -216,7 +234,8 @@ function Detail({ id, onChanged, onDeleted }: { id: string; onChanged: (item: Er
               {[courseTitle(item.course_id), item.chapter_name, item.source_ref, `${stamp(item.created_at).slice(0, 10)} 收录`].filter(Boolean).join('　')}
             </p>
           </div>
-          <div className="flex">
+          <div className="flex items-center">
+            <Button size="sm" className="mr-1.5" icon={<Layers size={15} />} busy={converting} onClick={toFlashcard}>转为闪卡</Button>
             {item.status === 'active'
               ? <IconButton label="直接归档" onClick={() => setStatus('archived')}><Archive size={16} /></IconButton>
               : pending && <IconButton label="恢复复习" onClick={() => setStatus('active')}><ArchiveRestore size={16} /></IconButton>}

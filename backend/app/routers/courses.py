@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from . import DB, check_links, remove, require
+from .textbooks import _serialize as serialize_textbook
 from ..config import get_textbooks_dir
 from ..database import insert, rows, update
 from ..models.schemas import (
@@ -29,7 +30,7 @@ def course_details(course_id: str, conn: DB):
     course["tasks"] = rows(conn, """
         SELECT * FROM daily_tasks WHERE course_id=? ORDER BY scheduled_date, day_label""", (course_id,))
     books = rows(conn, "SELECT * FROM textbooks WHERE course_id=? ORDER BY created_at DESC", (course_id,))
-    course["textbooks"] = [{**book, "file_url": f"/api/textbooks/{book['id']}/file"} for book in books]
+    course["textbooks"] = [serialize_textbook(book) for book in books]
     course["memory_summary"] = summarize_memory_counts(conn, course_id)
     course["recent_socratic"] = rows(
         conn,

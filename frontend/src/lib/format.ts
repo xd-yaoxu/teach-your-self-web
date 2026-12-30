@@ -1,5 +1,5 @@
 import type {
-  ApiEndpoint, ChapterStatus, CourseMode, Foundation, HandoutKind, Level, RawErrorItem, ReviewResult, TaskStatus,
+  ApiEndpoint, ChapterStatus, CourseMode, FlashcardFocusMode, FlashcardRating, FlashcardSource, Foundation, HandoutKind, Level, MaterialFileType, RawErrorItem, ReviewResult, TaskStatus,
 } from './types';
 
 export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
@@ -44,6 +44,84 @@ export const REVIEW_LABEL: Record<ReviewResult, string> = {
   hinted_correct: '看提示做对',
   still_wrong: '仍不会',
 };
+
+export const RATING_LABEL: Record<FlashcardRating, string> = {
+  forgot: '不会',
+  vague: '模糊',
+  known: '记住了',
+};
+
+export const CARD_SOURCE: Record<FlashcardSource, string> = {
+  manual: '手动新建',
+  handout: '来自讲义',
+  error: '来自错题',
+  textbook: '来自教材或资料',
+  ai: 'AI 主题',
+};
+
+/** What the generated cards should drill. `short` is for tags. */
+export const FOCUS_MODE: Record<FlashcardFocusMode, { label: string; short: string; note: string }> = {
+  formulas_theorems: { label: '公式与定理', short: '公式定理', note: '条件、结论、变形、反例' },
+  memorization: { label: '记忆性知识点', short: '记忆要点', note: '概念要点、时间脉络、精准挖空' },
+  exam_key_points: { label: '考前高频考点', short: '高频考点', note: '必背采分点、设问与易错坑' },
+  balanced: { label: '综合均衡', short: '综合', note: '概念、思路和易错点都兼顾' },
+};
+
+// ───────────────────────────── Study materials
+
+export const MATERIAL_LABEL: Record<MaterialFileType, string> = {
+  pdf: 'PDF',
+  pptx: 'PPTX',
+  docx: 'DOCX',
+  markdown: 'Markdown',
+  text: 'TXT',
+  code: '代码',
+};
+
+export const MATERIAL_EXTENSIONS: Record<MaterialFileType, readonly string[]> = {
+  pdf: ['.pdf'],
+  pptx: ['.pptx'],
+  docx: ['.docx'],
+  markdown: ['.md', '.markdown'],
+  text: ['.txt'],
+  code: [
+    '.py', '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.java', '.js', '.jsx', '.ts', '.tsx', '.go', '.rs',
+    '.sql', '.json', '.yaml', '.yml', '.sh', '.css', '.html',
+  ],
+};
+const SUPPORTED = Object.values(MATERIAL_EXTENSIONS).flat();
+const LEGACY_OFFICE = ['.ppt', '.doc', '.xls'];
+
+/** For file inputs. The old Office formats can be picked too: greyed out they would leave the student guessing, picked they get the way out. */
+export const MATERIAL_ACCEPT = [...SUPPORTED, ...LEGACY_OFFICE].join(',');
+export const MATERIAL_FORMATS = 'PDF、PPTX、DOCX、Markdown、TXT 和常见代码文件';
+/** Upload limits in MB: files kept with a course, and files only read once for flashcards. */
+export const SHELF_LIMIT = 150;
+export const FLASHCARD_LIMIT = 50;
+
+/** Why a file cannot be uploaded, or null when it can. */
+export function materialProblem(file: File, limit: number): string | null {
+  const ext = /\.[^.]+$/.exec(file.name.toLowerCase())?.[0] ?? '';
+  if (LEGACY_OFFICE.includes(ext)) return '暂不支持旧版二进制 .ppt/.doc，请在 WPS 或 Office 中另存为 .pptx/.docx 或 PDF 后再上传。';
+  if (!SUPPORTED.includes(ext)) return `暂不支持这种格式，可以上传 ${MATERIAL_FORMATS}。`;
+  return file.size > limit * 1024 * 1024 ? `单个文件不能超过 ${limit} MB，请拆分或压缩后再试。` : null;
+}
+
+interface MaterialState {
+  file_type?: MaterialFileType;
+  has_text_layer: boolean;
+}
+
+export const materialKind = (item: MaterialState): MaterialFileType => item.file_type ?? 'pdf';
+/** Pages that are only images. A vision model can read them, a few at a time. */
+export const isScannedPdf = (item: MaterialState) => materialKind(item) === 'pdf' && !item.has_text_layer;
+/** Slides that are only images. Nothing can read them until they are exported as a PDF. */
+export const isPictureDeck = (item: MaterialState) => materialKind(item) === 'pptx' && !item.has_text_layer;
+export const PICTURE_DECK_HINT = '这份 PPTX 读不到文字，可能整页都是截图。请在 Office 或 WPS 里导出为 PDF 再上传，就能交给识图引擎。';
+
+/** "PPTX · 24 页", plus what is wrong with it. */
+export const materialSummary = (item: MaterialState & { page_count: number }) =>
+  [MATERIAL_LABEL[materialKind(item)], `${item.page_count} 页`, isScannedPdf(item) && '扫描版', isPictureDeck(item) && '无文字层'].filter(Boolean).join(' · ');
 
 export function providerLabel(id: string | null | undefined, endpoints: ApiEndpoint[] = []): string {
   if (!id || id === 'manual_relay') return '手工中转';

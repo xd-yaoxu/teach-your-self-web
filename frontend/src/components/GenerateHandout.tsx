@@ -3,7 +3,7 @@ import { useAi } from '../app/ai';
 import { useAppData } from '../app/data';
 import { useFeedback } from '../app/feedback';
 import { api, errorText } from '../lib/api';
-import { entries, KIND_LABEL, nextDayLabel } from '../lib/format';
+import { entries, isPictureDeck, isScannedPdf, KIND_LABEL, materialSummary, nextDayLabel, PICTURE_DECK_HINT } from '../lib/format';
 import { href, navigate } from '../lib/router';
 import type { CourseDetail, Handout, HandoutKind, HandoutResponse, ProviderName } from '../lib/types';
 import { providerFor, ProviderPicker } from './ProviderPicker';
@@ -78,7 +78,8 @@ export function GenerateHandout({
   const textbooks = detail?.id === courseId ? (detail.textbooks ?? []) : [];
   const memory = detail?.id === courseId ? detail.memory_summary : undefined;
   const selectedBook = textbooks.find((book) => book.id === textbookId) ?? null;
-  const needsVision = Boolean(selectedBook && !selectedBook.has_text_layer);
+  const needsVision = Boolean(selectedBook && isScannedPdf(selectedBook));
+  const unreadable = Boolean(selectedBook && isPictureDeck(selectedBook));
   const pageSpanCount =
     startPage.trim() && endPage.trim() && Number(endPage) >= Number(startPage)
       ? Number(endPage) - Number(startPage) + 1
@@ -91,7 +92,7 @@ export function GenerateHandout({
     const entry = selectedBook.toc[idx];
     if (!entry) return;
     const span = tocPageSpan(selectedBook.toc, idx, selectedBook.page_count);
-    const capEnd = selectedBook.has_text_layer ? span.end : Math.min(span.end, span.start + 7);
+    const capEnd = needsVision ? Math.min(span.end, span.start + 7) : span.end;
     setStartPage(String(span.start));
     setEndPage(String(capEnd));
     if (!topic.trim()) setTopic(entry.title);
@@ -138,7 +139,7 @@ export function GenerateHandout({
         <>
           <ProviderPicker value={provider} onChange={setProvider} vision={needsVision} disabled={busy} className="mr-auto w-full sm:w-auto" />
           <Button onClick={onClose}>{busy ? '转到后台' : '取消'}</Button>
-          <Button variant="primary" busy={busy} disabled={!courseId || !topic.trim()} onClick={generate}>
+          <Button variant="primary" busy={busy} disabled={!courseId || !topic.trim() || unreadable} onClick={generate}>
             {busy ? `正在写，${elapsed} 秒` : '生成讲义'}
           </Button>
         </>
@@ -176,7 +177,8 @@ export function GenerateHandout({
         {textbooks.length > 0 && (
           <div className="space-y-3 rounded-ctl border border-line bg-well p-3.5">
             <Select
-              label="参考课程教材（可选）"
+              label="参考教材或资料（可选）"
+              hint="PDF / PPTX / DOCX / 笔记 / 代码都可以，在课程页的「教材与参考资料」里上传。"
               value={textbookId}
               onChange={(value) => {
                 setTextbookId(value);
@@ -185,18 +187,16 @@ export function GenerateHandout({
                 setTocChoice('');
               }}
               options={[
-                ['', '不指定教材（由 AI 自行组织）'],
-                ...textbooks.map((book) => [
-                  book.id,
-                  `${book.title}（${book.page_count} 页 · ${book.has_text_layer ? '文字版' : '扫描版'}）`,
-                ] as const),
+                ['', '不指定（由 AI 自行组织）'],
+                ...textbooks.map((book) => [book.id, `${book.title}（${materialSummary(book)}）`] as const),
               ]}
             />
-            {selectedBook && (
+            {unreadable && <Notice tone="warn" title="这份 PPTX 不能直接用来写讲义">{PICTURE_DECK_HINT}也可以先改成「不指定」。</Notice>}
+            {selectedBook && !unreadable && (
               <>
                 {selectedBook.toc && selectedBook.toc.length > 0 && (
                   <Select
-                    label="按教材目录快捷填入页码"
+                    label="按目录快捷填入页码"
                     value={tocChoice}
                     onChange={pickToc}
                     options={[
@@ -230,9 +230,9 @@ export function GenerateHandout({
                     placeholder={`最多 ${selectedBook.page_count}`}
                   />
                 </div>
-                {!selectedBook.has_text_layer && (
+                {needsVision && (
                   <Notice tone="warn">
-                    这本教材为扫描版（无文字层），系统会自动将选定页渲染成高清图片发给识图引擎或手工中转，单次请控制在 8 页以内。
+                    这份 PDF 是扫描版（无文字层），系统会自动将选定页渲染成高清图片发给识图引擎或手工中转，单次请控制在 8 页以内。
                   </Notice>
                 )}
                 {selectedBook.has_text_layer && pageSpanCount > 15 && (

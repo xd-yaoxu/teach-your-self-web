@@ -8,7 +8,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from .config import REPO_ROOT
 from .database import get_connection, init_db
 from .providers.base import ProviderError
-from .routers import ai_workflows, courses, dashboard, errors, handouts, settings, study_logs, textbooks, tutor
+from .routers import (
+    ai_workflows, backup, courses, dashboard, errors, flashcards, handouts, search,
+    settings, study_logs, textbooks, tutor,
+)
 from .services.pdf_engine import ExportError
 from .services.seed_demo import seed_demo_data
 from .services.settings_service import get_settings
@@ -45,7 +48,8 @@ async def provider_failed(request: Request, exc: ProviderError):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message, "code": exc.code})
 
 
-for module in (dashboard, courses, handouts, errors, settings, ai_workflows, textbooks, study_logs, tutor):
+for module in (dashboard, courses, handouts, errors, settings, ai_workflows, textbooks, study_logs,
+               tutor, flashcards, search, backup):
     app.include_router(module.router, prefix="/api")
 
 
