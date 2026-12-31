@@ -267,6 +267,7 @@ def test_backup_export_sanitizes_keys_preview_merge_and_replace(client):
          topic="证明", chapter_id=chid, handout_id=h["id"])
     error(client, cid)
     saved = card(client, cid)
+    post(client, f"flashcards/{saved['id']}/review", rating="known")
     study_log(client, cid)
     with closing(get_connection()) as conn, conn:
         insert(conn, "textbooks", course_id=cid, title="微积分", original_filename="math.pdf",

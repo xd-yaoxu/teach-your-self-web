@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS handouts (
     title TEXT NOT NULL, markdown_content TEXT NOT NULL,
     mindmap_json TEXT, interactive_htmls_json TEXT, compact_pdf_path TEXT, loose_pdf_path TEXT,
     submissions_json TEXT, grading_json TEXT, status TEXT DEFAULT 'pending_verification',
+    source_textbook_id TEXT REFERENCES textbooks(id) ON DELETE SET NULL,
+    source_start_page INTEGER, source_end_page INTEGER, source_locator TEXT,
     created_at TEXT, updated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS error_items (
@@ -104,6 +106,8 @@ CREATE TABLE IF NOT EXISTS flashcards (
     chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
     source_kind TEXT DEFAULT 'manual' CHECK(source_kind IN ('manual','handout','error','textbook','ai')),
     source_id TEXT,
+    source_textbook_id TEXT REFERENCES textbooks(id) ON DELETE SET NULL,
+    source_start_page INTEGER, source_end_page INTEGER, source_locator TEXT,
     front_md TEXT NOT NULL,
     back_md TEXT NOT NULL,
     hint_md TEXT,
@@ -119,6 +123,16 @@ CREATE TABLE IF NOT EXISTS flashcards (
     created_at TEXT,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS flashcard_reviews (
+    id TEXT PRIMARY KEY,
+    card_id TEXT NOT NULL REFERENCES flashcards(id) ON DELETE CASCADE,
+    course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    rating TEXT NOT NULL CHECK(rating IN ('forgot','vague','known')),
+    reviewed_date TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS flashcard_reviews_date ON flashcard_reviews(reviewed_date, course_id);
+CREATE INDEX IF NOT EXISTS flashcard_reviews_card ON flashcard_reviews(card_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS flashcards_due ON flashcards(course_id, status, next_review_date);
 CREATE INDEX IF NOT EXISTS flashcards_source ON flashcards(source_kind, source_id);
 CREATE INDEX IF NOT EXISTS errors_due ON error_items(status, next_review_date);
@@ -142,9 +156,23 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+def _ensure_columns(conn) -> None:
+    source_columns = {
+        "source_textbook_id": "TEXT REFERENCES textbooks(id) ON DELETE SET NULL",
+        "source_start_page": "INTEGER", "source_end_page": "INTEGER", "source_locator": "TEXT",
+    }
+    for table in ("handouts", "flashcards"):
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, definition in source_columns.items():
+            if name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
+
 def init_db() -> None:
-    with closing(get_connection()) as conn:
+    with closing(get_connection()) as conn, conn:
         conn.executescript(SCHEMA)
+        conn.execute("BEGIN IMMEDIATE")
+        _ensure_columns(conn)
 
 
 def get_db() -> Iterator[sqlite3.Connection]:
@@ -186,7 +214,7 @@ def insert(conn, table: str, **fields) -> dict:
     timestamp = now()
     if table != "chapters":
         fields.setdefault("created_at", timestamp)
-    if table not in ("daily_tasks", "careless_logs", "textbooks"):
+    if table not in ("daily_tasks", "careless_logs", "textbooks", "flashcard_reviews"):
         fields.setdefault("updated_at", timestamp)
     columns = ", ".join(fields)
     params = ", ".join(":" + k for k in fields)

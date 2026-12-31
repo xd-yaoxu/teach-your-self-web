@@ -162,3 +162,11 @@ export const errorText = (error: unknown): string =>
   error instanceof Error && error.message ? error.message : '出现未知错误，请重试。';
 
 export const uploadUrl = (filename: string) => `/api/tutor/uploads/${encodeURIComponent(filename)}`;
+
+export const relayImageUrl = (filename: string, download = false, page?: number) => {
+  const params = new URLSearchParams();
+  if (download) params.set('download', '1');
+  if (page && page > 0) params.set('page', String(page));
+  const query = params.toString();
+  return `/api/ai/relay-images/${encodeURIComponent(filename)}${query ? `?${query}` : ''}`;
+};

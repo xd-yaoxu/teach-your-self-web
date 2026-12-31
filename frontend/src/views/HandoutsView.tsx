@@ -13,6 +13,7 @@ import { HandoutQaDrawer } from '../components/HandoutQaDrawer';
 import { InteractiveFrame, readInteractive } from '../components/InteractiveFrame';
 import { Markdown } from '../components/Markdown';
 import { MindmapView } from '../components/MindmapView';
+import { SourceRefLink } from '../components/SourceRefLink';
 import { Button, Empty, IconButton, Loading, LoadError, MiniSelect, Modal, Notice, PageHeader, SearchBox, Tag } from '../components/ui';
 import { api, errorText } from '../lib/api';
 import { cx, entries, KIND_LABEL, safeFilename, stamp, type ErrorDraft } from '../lib/format';
@@ -264,6 +265,7 @@ function Reader({ id }: { id: string }) {
             <span>{KIND_LABEL[handout.kind]}</span>
             <a href={href('courses', handout.course_id)} className="underline-offset-4 hover:text-pen hover:underline">{courseTitle(handout.course_id)}</a>
             <span className="no-print">{statusTag(handout)}</span>
+            {handout.source_ref_info && <SourceRefLink source={handout.source_ref_info} courseId={handout.course_id} className="no-print" />}
           </p>
         </header>
 
@@ -368,7 +370,8 @@ function Reader({ id }: { id: string }) {
           </div>
         </div>
 
-        <AnswerSheet handout={handout} onGraded={setData} />
+        {/* The graded handout comes back without the details of its source. */}
+        <AnswerSheet handout={handout} onGraded={(graded) => setData((current) => ({ ...graded, source_ref_info: graded.source_ref_info ?? current?.source_ref_info }))} />
       </div>
 
       <Contents root={article} version={handout.updated_at} />

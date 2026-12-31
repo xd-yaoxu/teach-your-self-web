@@ -1,5 +1,5 @@
-import { Eye, EyeOff, MonitorDown, Pencil, PlugZap, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { BookmarkCheck, Eye, EyeOff, MonitorDown, Pencil, PlugZap, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAppData } from '../app/data';
 import { useFeedback } from '../app/feedback';
 import { canInstall, promptInstall } from '../app/install';
@@ -9,10 +9,11 @@ import { ThemeSwitch } from '../components/Shell';
 import {
   Button, Checkbox, Empty, IconButton, Loading, LoadError, Modal, Notice, PageHeader, SectionTitle, Select, Tag, TextInput,
 } from '../components/ui';
-import { api, errorText } from '../lib/api';
+import { api, errorText, onDataChange } from '../lib/api';
 import { isLocalBaseUrl, providerLabel } from '../lib/format';
-import { navigate } from '../lib/router';
-import type { ApiEndpoint, ProviderName, Settings, VisionProviderName } from '../lib/types';
+import { useLoad } from '../lib/hooks';
+import { navigate, useRoute } from '../lib/router';
+import type { ApiEndpoint, DemoStatus, ProviderName, Settings, VisionProviderName } from '../lib/types';
 
 export default function SettingsView({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => void }) {
   const { settings, setSettings, online } = useAppData();
@@ -55,7 +56,7 @@ export default function SettingsView({ theme, setTheme }: { theme: Theme; setThe
         </section>
       </div>
       <BackupSection />
-      <DemoData />
+      <DemoData pageReady={Boolean(settings || error)} />
     </div>
   );
 }
@@ -906,22 +907,95 @@ function Install() {
   );
 }
 
-function DemoData() {
-  const { reloadCourses } = useAppData();
-  const { toast, fail, confirm } = useFeedback();
-  const [busy, setBusy] = useState<'clear' | 'reset' | null>(null);
+type OwnCounts = DemoStatus['user_content_counts'];
+const OWN_ITEMS: [Exclude<keyof OwnCounts, 'total'>, string][] = [
+  ['textbooks', '份资料'],
+  ['flashcards', '张闪卡'],
+  ['study_logs', '条学习记录'],
+  ['tutor_sessions', '次导学或复盘'],
+  ['custom_handouts', '份讲义'],
+  ['custom_errors', '道错题'],
+];
+const listOwn = (counts: OwnCounts) => OWN_ITEMS.filter(([key]) => counts[key] > 0).map(([key, unit]) => `${counts[key]} ${unit}`).join('、');
 
-  const clear = async () => {
+const OwnContentWarning = ({ counts, verb }: { counts: OwnCounts; verb: string }) => (
+  <div className="space-y-2">
+    <p>
+      演示课里有你自己添加的 <strong className="text-mark">{listOwn(counts)}</strong>。{verb}会把它们一起删掉，无法恢复。
+    </p>
+    <p>想留下来，请先取消，然后点「转为我的课程」；也可以先「导出备份」存一份，不过备份里没有资料原文件。</p>
+  </div>
+);
+
+function DemoData({ pageReady }: { pageReady: boolean }) {
+  const { online, reloadCourses, courseTitle } = useAppData();
+  const { toast, fail, confirm } = useFeedback();
+  const { query } = useRoute();
+  const [busy, setBusy] = useState<'clear' | 'reset' | 'promote' | null>(null);
+  const { data: status, error: statusError, reload } = useLoad(online === false ? null : 'demo-status', () => api.get<DemoStatus>('/system/demo-status'));
+  // Every save on this page may change it: the buttons below, and an imported backup too.
+  useEffect(() => onDataChange(() => void reload()), [reload]);
+
+  // Links from other pages lead right here, once everything above has its final height.
+  const section = useRef<HTMLElement>(null);
+  const arrived = useRef(false);
+  const wanted = query.get('section') === 'demo';
+  const settled = pageReady && Boolean(status || statusError || online === false);
+  useEffect(() => {
+    if (!wanted) arrived.current = false;
+    if (!wanted || !settled || arrived.current) return;
+    // One frame later, because opening a page first jumps to its top.
+    const frame = window.requestAnimationFrame(() => {
+      arrived.current = true;
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      section.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [wanted, settled]);
+
+  const own = status?.has_demo_courses && status.user_content_counts.total > 0 ? status.user_content_counts : null;
+
+  const promote = async () => {
     const agreed = await confirm({
-      title: '撤除演示数据？',
-      body: '将移除「高等数学（上）」和「数据结构与算法」两门演示课及其自带的演示讲义与错题，以后重启服务也不会再自动重新灌入。你自己新建的课程与 API 配置不受影响。',
-      confirmLabel: '撤除演示数据',
-      danger: true,
+      title: '转为我的课程？',
+      body: `${status?.demo_course_ids.map((id) => `「${courseTitle(id)}」`).join('和') ?? '演示课'}会变成普通课程，你添加的内容和自带的示例讲义、错题都会保留，以后撤除或重置演示数据都不再影响它们。`,
+      confirmLabel: '转为我的课程',
     });
     if (!agreed) return;
+    setBusy('promote');
+    try {
+      const { promoted } = await api.post<{ promoted: { title: string }[] }>('/system/demo/promote');
+      await reloadCourses();
+      toast(promoted.length
+        ? { title: '已转为我的课程', body: promoted.map((course) => course.title).join('、'), action: { label: '去看课程', onClick: () => navigate('#/courses') } }
+        : { tone: 'info', title: '现在没有演示课需要转换' });
+    } catch (error) {
+      fail(error, '没有转成我的课程');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const clear = async () => {
     setBusy('clear');
     try {
-      await api.post('/system/clear-demo');
+      // Asked again right now: something may have been added since this page was opened.
+      const { user_content_counts: counts } = await api.get<DemoStatus>('/system/demo-status');
+      const agreed = await confirm(counts.total > 0
+        ? {
+            title: `连同你添加的 ${counts.total} 项内容一起删除？`,
+            body: <OwnContentWarning counts={counts} verb="撤除演示数据" />,
+            confirmLabel: '全部删除',
+            danger: true,
+          }
+        : {
+            title: '撤除演示数据？',
+            body: '将移除「高等数学（上）」和「数据结构与算法」两门演示课及其自带的演示讲义与错题，以后重启服务也不会再自动重新灌入。你自己新建的课程与 API 配置不受影响。',
+            confirmLabel: '撤除演示数据',
+            danger: true,
+          });
+      if (!agreed) return;
+      await api.post('/system/clear-demo', counts.total > 0 ? { confirm_delete_user_content: true } : {});
       await reloadCourses();
       toast({ title: '演示数据已撤除', body: '以后重启也不会再自动重新载入。' });
     } catch (error) {
@@ -932,15 +1006,24 @@ function DemoData() {
   };
 
   const reset = async () => {
-    const agreed = await confirm({
-      title: '载入 / 重置演示数据？',
-      body: '「高等数学（上）」和「数据结构与算法」两门演示课会恢复到初始状态，日期对齐到今天。你自己新建的课程不受影响。',
-      confirmLabel: '载入演示课程',
-      danger: true,
-    });
-    if (!agreed) return;
     setBusy('reset');
     try {
+      // Loading replaces the demo courses, so it deletes just as much as removing them does.
+      const { user_content_counts: counts } = await api.get<DemoStatus>('/system/demo-status');
+      const agreed = await confirm(counts.total > 0
+        ? {
+            title: `重置会删掉你添加的 ${counts.total} 项内容`,
+            body: <OwnContentWarning counts={counts} verb="重新载入演示课" />,
+            confirmLabel: '删除并重置',
+            danger: true,
+          }
+        : {
+            title: '载入 / 重置演示数据？',
+            body: '「高等数学（上）」和「数据结构与算法」两门演示课会恢复到初始状态，日期对齐到今天。你自己新建的课程不受影响。',
+            confirmLabel: '载入演示课程',
+            danger: true,
+          });
+      if (!agreed) return;
       await api.post('/system/seed-demo', { force: true });
       await reloadCourses();
       toast({ title: '演示数据已载入', action: { label: '去看板', onClick: () => navigate('#/dashboard') } });
@@ -952,8 +1035,18 @@ function DemoData() {
   };
 
   return (
-    <section className="mt-8">
+    <section ref={section} id="demo-section" className="mt-8 scroll-mt-4">
       <SectionTitle>演示数据</SectionTitle>
+      {own && (
+        <Notice
+          tone="warn"
+          title={`演示课里有你添加的 ${own.total} 项内容`}
+          className="mb-3"
+          action={<Button size="sm" variant="primary" icon={<BookmarkCheck size={15} />} busy={busy === 'promote'} disabled={busy !== null} onClick={promote}>转为我的课程</Button>}
+        >
+          {listOwn(own)}。撤除或重置演示数据会把它们一起删掉，转为我的课程后就一直保留。
+        </Notice>
+      )}
       <div className="sheet flex flex-wrap items-center justify-between gap-4 p-5">
         <p className="min-w-0 flex-1 basis-64 text-sm leading-relaxed text-muted">
           默认以空白学习库启动，不会自动灌入演示课程；如需体验界面或参考讲义排版，可随时手动载入或撤除内置演示课（不影响你自己的课程与配置）。

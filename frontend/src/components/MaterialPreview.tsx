@@ -89,13 +89,24 @@ function readPages(excerpt: MaterialExcerpt, kind: MaterialFileType, toc: Textbo
   return { pages, last, cut };
 }
 
+/** The smallest view that holds the whole range, within reason: more than ten pages at once are only a long scroll. */
+const spanFor = (from: number, to: number) => SPANS.find((value) => Number(value) >= Math.min(to - from + 1, 10))!;
+
 /** Shows what was extracted from a file the browser cannot open itself. It is also what the AI gets to read. */
-export function MaterialPreview({ book, onClose }: { book: Textbook; onClose: () => void }) {
+export function MaterialPreview({ book, initialStartPage, highlightRange, onClose }: {
+  book: Textbook;
+  initialStartPage?: number;
+  /** Pages a handout or a card was made from. They are marked and easy to get back to. */
+  highlightRange?: [number, number] | null;
+  onClose: () => void;
+}) {
   const kind = materialKind(book);
   const toc = book.toc ?? [];
-  const [start, setStart] = useState(1);
-  const [typed, setTyped] = useState('1');
-  const [span, setSpan] = useState<(typeof SPANS)[number]>(FIRST_SPAN[kind]);
+  const [from, to] = highlightRange ?? [0, 0];
+  const home = Math.min(Math.max(initialStartPage ?? (from || 1), 1), book.page_count);
+  const [start, setStart] = useState(home);
+  const [typed, setTyped] = useState(String(home));
+  const [span, setSpan] = useState<(typeof SPANS)[number]>(highlightRange ? spanFor(from, to) : FIRST_SPAN[kind]);
   const end = Math.min(start + Number(span) - 1, book.page_count);
 
   const { data, error, reload } = useLoad(`${book.id}|${start}|${end}`, async (): Promise<MaterialExcerpt> => {
@@ -140,6 +151,14 @@ export function MaterialPreview({ book, onClose }: { book: Textbook; onClose: ()
         <Tag tone="pen">{MATERIAL_LABEL[kind]}</Tag>
         这是提取出来的文字，AI 读到的也是这些。图片和版式请下载原文件看。
       </p>
+      {highlightRange && (
+        <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-ctl bg-pen-soft px-3.5 py-2 text-[13px]">
+          <span>当时参考的是<strong className="mx-1 font-num text-[15px] text-pen">{from === to ? `P${from}` : `P${from}–P${to}`}</strong>，下面标了「参考」的就是。</span>
+          {(start > to || (view?.last ?? end) < from) && (
+            <button type="button" onClick={() => go(home)} className="min-h-6 font-medium text-pen underline underline-offset-4 pointer-coarse:min-h-9">回到参考页</button>
+          )}
+        </p>
+      )}
       {isPictureDeck(book) && <Notice tone="warn" className="mb-4">{PICTURE_DECK_HINT}</Notice>}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_8rem]">
         {toc.length > 0 && (
@@ -180,6 +199,7 @@ export function MaterialPreview({ book, onClose }: { book: Textbook; onClose: ()
               <header className="flex items-baseline gap-2.5 border-b border-line bg-well px-4 py-2">
                 <span className="shrink-0 font-num text-[15px] text-pen">P{page.number}</span>
                 {page.title && <h3 className="min-w-0 text-sm font-semibold break-words">{page.title}</h3>}
+                {page.number >= from && page.number <= to && <Tag tone="pen" className="ml-auto shrink-0">参考</Tag>}
               </header>
               <div className="px-4 py-3">
                 {page.body.trim()

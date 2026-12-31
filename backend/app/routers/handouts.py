@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 
 from . import DB, check_links, remove, require
+from .textbooks import enrich_sources
 from ..database import insert, rows, update
 from ..models.schemas import HandoutCreate, HandoutPatch
 from ..services.pdf_engine import export_handout_pdfs
@@ -16,31 +17,34 @@ router = APIRouter(prefix="/handouts")
 @router.get("")
 def list_handouts(conn: DB, course_id: str | None = None):
     where = " WHERE course_id=?" if course_id is not None else ""
-    return rows(conn, "SELECT * FROM handouts" + where + " ORDER BY created_at DESC",
-                (course_id,) if where else ())
+    items = rows(conn, "SELECT * FROM handouts" + where + " ORDER BY created_at DESC",
+                 (course_id,) if where else ())
+    return enrich_sources(conn, items)
 
 
 @router.post("")
 def create_handout(body: HandoutCreate, conn: DB):
+    conn.execute("BEGIN IMMEDIATE")
     require(conn, "courses", body.course_id)
     data = body.model_dump(mode="json", exclude_unset=True)
     check_links(conn, body.course_id, data)
-    return insert(conn, "handouts", **data)
+    return enrich_sources(conn, [insert(conn, "handouts", **data)])[0]
 
 
 @router.get("/{handout_id}")
 def handout(handout_id: str, conn: DB):
-    return require(conn, "handouts", handout_id)
+    return enrich_sources(conn, [require(conn, "handouts", handout_id)])[0]
 
 
 @router.patch("/{handout_id}")
 def edit_handout(handout_id: str, body: HandoutPatch, conn: DB):
+    conn.execute("BEGIN IMMEDIATE")
     item = require(conn, "handouts", handout_id)
     data = body.model_dump(mode="json", exclude_unset=True)
-    check_links(conn, item["course_id"], data)
+    check_links(conn, item["course_id"], {**item, **data})
     if data.keys() & {"title", "markdown_content", "kind", "mindmap_json"}:
         data.update(compact_pdf_path=None, loose_pdf_path=None)
-    return update(conn, "handouts", handout_id, data)
+    return enrich_sources(conn, [update(conn, "handouts", handout_id, data)])[0]
 
 
 @router.delete("/{handout_id}")

@@ -108,6 +108,36 @@ export interface MaterialExcerpt {
   truncated: boolean;
 }
 
+/** Where a handout or a card came from. Only there while the material still exists. */
+export interface SourceRefInfo {
+  textbook_id: string;
+  title: string;
+  file_type: MaterialFileType;
+  can_inline_preview: boolean;
+  page_count: number;
+  start_page: number | null;
+  end_page: number | null;
+  /** How the pages were found: "manual", "toc", "section", "auto_pages" or "fallback" for the first few pages. */
+  locator: string | null;
+}
+
+interface SourceFields {
+  source_textbook_id?: string | null;
+  source_start_page?: number | null;
+  source_end_page?: number | null;
+  source_locator?: string | null;
+  source_ref_info?: SourceRefInfo | null;
+}
+
+/** Which pages the backend would pick for a topic when none are given. */
+export interface SourceLocateResult {
+  matched: boolean;
+  start_page: number | null;
+  end_page: number | null;
+  locator: 'toc' | 'fallback' | 'scan_required' | 'unsupported';
+  message: string;
+}
+
 export interface MemorySummary {
   study_log_count: number;
   socratic_count: number;
@@ -137,6 +167,8 @@ export interface DayActivityCounts {
   errors_reviewed: number;
   careless: number;
   chapters_updated: number;
+  /** Every rating counts, also several for one card. */
+  flashcards_attempts?: number;
 }
 
 export interface DayActivity {
@@ -318,7 +350,7 @@ export interface Submission {
   submitted_at?: string;
 }
 
-export interface Handout {
+export interface Handout extends SourceFields {
   id: string;
   course_id: string;
   chapter_id: string | null;
@@ -461,7 +493,7 @@ export interface TextbookAnalysis extends PdfAnalysis {
   course_id: string;
 }
 
-export interface Flashcard {
+export interface Flashcard extends SourceFields {
   id: string;
   course_id: string;
   chapter_id: string | null;
@@ -571,7 +603,16 @@ export interface Dashboard {
     status: ChapterStatus;
   }[];
   courses_overview: CourseOverview[];
+  /** At most 15. The counts below cover all tasks. */
   upcoming_tasks: Task[];
+  /** Pending and in progress. */
+  today_tasks_count?: number;
+  today_tasks_minutes?: number;
+  today_completed_tasks_count?: number;
+  /** Every task of today, whatever its state. */
+  today_total_tasks_count?: number;
+  overdue_tasks_count?: number;
+  in_progress_tasks_count?: number;
   due_flashcards_count: number;
   due_flashcards_by_course: { course_id: string; course_title: string; count: number }[];
   next_action: NextAction | null;
@@ -639,11 +680,36 @@ export interface Health {
   db_path: string;
 }
 
+export interface DemoStatus {
+  has_demo_courses: boolean;
+  demo_course_ids: string[];
+  /** What the student added to the demo courses. */
+  user_content_counts: {
+    textbooks: number;
+    flashcards: number;
+    study_logs: number;
+    tutor_sessions: number;
+    custom_handouts: number;
+    custom_errors: number;
+    total: number;
+  };
+}
+
+/** A scanned page as a picture, kept on the server while a manual relay is open. */
+export interface RelayImage {
+  filename: string;
+  url: string;
+  label: string;
+  page: number;
+}
+
 export interface AiMeta {
   manual_relay: boolean;
   provider: string;
   prompt_bundle?: string | null;
   warnings?: string[];
+  relay_images?: RelayImage[];
+  replace_snapshot_ids?: string[];
 }
 
 export type PlanResponse = AiMeta & { summary: string; chapters: Chapter[]; daily_tasks: Task[] };

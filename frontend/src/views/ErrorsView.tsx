@@ -174,6 +174,7 @@ function Detail({ id, onChanged, onDeleted }: { id: string; onChanged: (item: Er
   const { data: item, error, reload, setData } = useLoad(id, () => api.get<ErrorItem>(`/errors/${id}`));
   const [editing, setEditing] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [reopening, setReopening] = useState(false);
 
   const back = <a href="#/errors" className="no-print mb-2 inline-flex min-h-9 items-center text-sm text-muted underline-offset-4 hover:text-pen hover:underline lg:hidden">返回错题列表</a>;
   if (!item) return <>{back}{error ? <LoadError message={error} onRetry={reload} /> : <div className="sheet"><Loading rows={6} /></div>}</>;
@@ -182,12 +183,24 @@ function Detail({ id, onChanged, onDeleted }: { id: string; onChanged: (item: Er
     setData(next);
     onChanged(next);
   };
-  const setStatus = async (status: 'active' | 'archived') => {
+  const archive = async () => {
     try {
-      accept(await api.patch<ErrorItem>(`/errors/${id}`, { status }));
-      toast({ title: status === 'archived' ? `${item.code} 已归档` : `${item.code} 重新开始复习` });
+      accept(await api.patch<ErrorItem>(`/errors/${id}`, { status: 'archived' }));
+      toast({ title: `${item.code} 已归档` });
     } catch (reason) {
       fail(reason);
+    }
+  };
+  const reopen = async () => {
+    setReopening(true);
+    try {
+      const next = await api.post<ErrorItem>(`/errors/${item.id}/reopen`);
+      accept(next);
+      toast({ title: `${item.code} 重新开始复习`, body: `${dueText(next.next_review_date)}，要再连续独立做对才会归档。` });
+    } catch (reason) {
+      fail(reason, '没有重开复习');
+    } finally {
+      setReopening(false);
     }
   };
   const remove = async () => {
@@ -218,7 +231,6 @@ function Detail({ id, onChanged, onDeleted }: { id: string; onChanged: (item: Er
     }
   };
 
-  const pending = item.ebbinghaus_schedule.some((node) => !node.result);
   const early = item.status === 'active' && item.next_review_date !== null && item.next_review_date > today();
   return (
     <>
@@ -237,8 +249,8 @@ function Detail({ id, onChanged, onDeleted }: { id: string; onChanged: (item: Er
           <div className="flex items-center">
             <Button size="sm" className="mr-1.5" icon={<Layers size={15} />} busy={converting} onClick={toFlashcard}>转为闪卡</Button>
             {item.status === 'active'
-              ? <IconButton label="直接归档" onClick={() => setStatus('archived')}><Archive size={16} /></IconButton>
-              : pending && <IconButton label="恢复复习" onClick={() => setStatus('active')}><ArchiveRestore size={16} /></IconButton>}
+              ? <IconButton label="直接归档" onClick={archive}><Archive size={16} /></IconButton>
+              : <Button size="sm" className="mr-1.5" icon={<ArchiveRestore size={15} className="max-sm:hidden" />} busy={reopening} onClick={reopen}>重开复习</Button>}
             <IconButton label="编辑错题" onClick={() => setEditing(true)}><Pencil size={16} /></IconButton>
             <IconButton label="删除错题" onClick={remove}><Trash2 size={16} /></IconButton>
           </div>

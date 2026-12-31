@@ -7,6 +7,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Form, HTTPException, Query, Response, UploadFile
 
 from . import DB, check_links, remove, require
+from .textbooks import enrich_sources
 from ..config import get_flashcard_pdfs_dir, get_textbooks_dir
 from ..database import insert, now, rows, update
 from ..models.schemas import (
@@ -14,7 +15,7 @@ from ..models.schemas import (
     FlashcardReviewRequest, FlashcardSourceKind, FlashcardStatus,
 )
 from ..services.document_parser import classify_extension, is_allowed_stored_filename
-from ..services.learning_memory import _local_day
+from ..services.learning_memory import flashcard_activity
 from ..services.pdf_flashcard_analyzer import (
     MAX_FLASHCARD_PDF_SIZE, analyze_pdf_for_flashcards, is_valid_material_token, resolve_pdf_path,
 )
@@ -45,7 +46,7 @@ def _enrich_cards(conn, card_rows):
             card[field] = card[field] or []
         due_date = card["next_review_date"]
         card["is_due"] = card["status"] == "active" and (not due_date or due_date <= today)
-    return card_rows
+    return enrich_sources(conn, card_rows)
 
 
 def _fields(body):
@@ -60,8 +61,11 @@ def save_cards(conn, cards: list[FlashcardCreate]) -> list[dict]:
     """Validate and save under the caller's write transaction."""
     for course_id in dict.fromkeys(card.course_id for card in cards):
         require(conn, "courses", course_id)
-    for course_id, chapter_id in dict.fromkeys((c.course_id, c.chapter_id) for c in cards if c.chapter_id):
-        check_links(conn, course_id, {"chapter_id": chapter_id})
+    links = {(c.course_id, c.chapter_id, c.source_textbook_id, c.source_start_page, c.source_end_page)
+             for c in cards}
+    for course_id, chapter_id, book_id, start, end in links:
+        check_links(conn, course_id, dict(chapter_id=chapter_id, source_textbook_id=book_id,
+                                          source_start_page=start, source_end_page=end))
     saved = []
     today = date.today().isoformat()
     for card in cards:
@@ -172,9 +176,8 @@ def stats(conn: DB, course_id: str | None = None):
         GROUP BY f.course_id ORDER BY due_today DESC, course_title""", (today, *args))
     totals = {key: sum(row[key] for row in by_course)
               for key in ("total", "active", "mastered", "due_today")}
-    timestamps = conn.execute(f"SELECT last_reviewed_at FROM flashcards f {where}", args)
-    return {**totals, "by_course": by_course,
-            "reviewed_today": sum(_local_day(row[0]) == today for row in timestamps)}
+    reviewed, _ = flashcard_activity(conn, today, course_id)
+    return {**totals, "by_course": by_course, "reviewed_today": reviewed}
 
 
 @router.get("/{card_id}")
@@ -203,7 +206,7 @@ def edit_card(card_id: str, body: FlashcardPatch, conn: DB):
     fields = _fields(body)
     if any(fields[k] is None for k in fields.keys() & {"front_md", "back_md", "status"}):
         raise HTTPException(422, "闪卡正面、背面和状态不能为空")
-    check_links(conn, card["course_id"], fields)
+    check_links(conn, card["course_id"], {**card, **fields})
     if card["status"] == "mastered" and body.status == "active" and "next_review_date" not in fields:
         fields["next_review_date"] = date.today().isoformat()
     return _enrich_cards(conn, [update(conn, "flashcards", card_id, fields)])[0]
@@ -219,6 +222,8 @@ def review_card(card_id: str, body: FlashcardReviewRequest, conn: DB):
     conn.execute("BEGIN IMMEDIATE")
     card = require(conn, "flashcards", card_id)
     today = date.today()
+    reviewed_at = now()
+    today_iso = today.isoformat()
     ease, streak, lapses = card["ease_level"], 0, card["lapse_count"]
     if body.rating == "known":
         streak = card["streak"] + 1
@@ -238,8 +243,10 @@ def review_card(card_id: str, body: FlashcardReviewRequest, conn: DB):
     saved = update(conn, "flashcards", card_id, {
         "streak": streak, "ease_level": ease, "lapse_count": lapses, "status": status,
         "next_review_date": (today + timedelta(days=days)).isoformat(),
-        "review_count": card["review_count"] + 1, "last_reviewed_at": now(),
+        "review_count": card["review_count"] + 1, "last_reviewed_at": reviewed_at,
     })
+    insert(conn, "flashcard_reviews", card_id=card_id, course_id=card["course_id"],
+           rating=body.rating, reviewed_date=today_iso, created_at=reviewed_at)
     return {**_enrich_cards(conn, [saved])[0], "rating": body.rating,
             "requeue_after": requeue, "message": message}
 

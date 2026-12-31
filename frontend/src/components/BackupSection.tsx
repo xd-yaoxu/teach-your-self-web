@@ -15,6 +15,7 @@ const TABLES: { key: string; label: string; minor?: boolean }[] = [
   { key: 'handouts', label: '讲义' },
   { key: 'error_items', label: '错题' },
   { key: 'flashcards', label: '闪卡' },
+  { key: 'flashcard_reviews', label: '闪卡复习记录', minor: true },
   { key: 'tutor_sessions', label: '导学与复盘' },
   { key: 'study_logs', label: '学习记录' },
   { key: 'handout_qa', label: '讲义答疑', minor: true },
@@ -79,7 +80,7 @@ export function BackupSection() {
         <div className="flex flex-col items-start gap-4 p-5">
           <div className="flex-1">
             <h3 className="font-semibold">导出备份</h3>
-            <p className="mt-1 text-sm leading-relaxed text-muted">课程、讲义、错题、闪卡和学习记录存成一个带时间的 .json 文件。</p>
+            <p className="mt-1 text-sm leading-relaxed text-muted">课程、讲义、错题、闪卡和学习记录存成一个带时间的 .json 文件。不含教材与图片原文件，单次最多支持 20 万条记录。</p>
             <p className="mt-2 flex items-start gap-1.5 text-[13px] leading-relaxed text-ok">
               <ShieldCheck size={15} className="mt-0.5 shrink-0" aria-hidden />
               已自动脱敏剔除所有 API 密钥，可放心存档或换机迁移。

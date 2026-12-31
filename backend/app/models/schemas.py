@@ -29,6 +29,18 @@ class SeedRequest(Input):
     force: bool = False
 
 
+class ClearDemoRequest(Input):
+    confirm_delete_user_content: bool = False
+
+
+class PromoteDemoRequest(Input):
+    course_ids: list[str] | None = None
+
+
+class RelayImagesCleanup(Input):
+    filenames: list[Text] = Field(max_length=20)
+
+
 class BackupPayload(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -109,7 +121,14 @@ class Mindmap(BaseModel):
     nodes: list[MapNode] = Field(min_length=2, max_length=6)
 
 
-class HandoutFields(Input):
+class SourceFields(Input):
+    source_textbook_id: Text | None = None
+    source_start_page: Annotated[int, Field(strict=True, ge=1, lt=2**63)] | None = None
+    source_end_page: Annotated[int, Field(strict=True, ge=1, lt=2**63)] | None = None
+    source_locator: Annotated[str, StringConstraints(max_length=64)] | None = None
+
+
+class HandoutFields(SourceFields):
     chapter_id: Text | None = None
     day_label: Text
     kind: HandoutKind = "handout"
@@ -148,7 +167,7 @@ class ReviewRequest(Input):
     result: Literal["independent_correct", "hinted_correct", "still_wrong"]
 
 
-class FlashcardCreate(Input):
+class FlashcardCreate(SourceFields):
     course_id: Text
     chapter_id: Text | None = None
     source_kind: FlashcardSourceKind = "manual"
@@ -165,7 +184,7 @@ class FlashcardBatchCreate(Input):
     cards: list[FlashcardCreate] = Field(min_length=1, max_length=50)
 
 
-class FlashcardPatch(Input):
+class FlashcardPatch(SourceFields):
     chapter_id: Text | None = None
     front_md: Text | None = None
     back_md: Text | None = None
@@ -297,6 +316,7 @@ class AIRequest(Input):
 class GeneratePlan(AIRequest):
     extra_notes: str | None = None
     replace_pending: bool = False
+    expected_pending_ids: list[Text] | None = None
     textbook_ids: list[Text] | None = None
     include_learning_memory: bool = True
 
@@ -304,6 +324,7 @@ class GeneratePlan(AIRequest):
 class GenerateChapters(AIRequest):
     extra_notes: str | None = None
     replace_not_started: bool = False
+    expected_not_started_ids: list[Text] | None = None
     textbook_ids: list[Text] | None = None
     include_learning_memory: bool = True
 

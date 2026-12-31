@@ -1,9 +1,9 @@
-import { ClipboardPaste, Copy } from 'lucide-react';
+import { ClipboardPaste, Copy, Download } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Modal, Notice, TextArea } from '../components/ui';
-import { api, ApiError, errorText, uploadUrl } from '../lib/api';
+import { api, ApiError, errorText, relayImageUrl, uploadUrl } from '../lib/api';
 import { copyText, useElapsed } from '../lib/hooks';
-import type { AiMeta, ProviderName } from '../lib/types';
+import type { AiMeta, ProviderName, RelayImage } from '../lib/types';
 import { useFeedback } from './feedback';
 
 export interface AiRequest {
@@ -19,6 +19,8 @@ export interface AiRequest {
 interface RelayJob {
   request: AiRequest;
   bundle: string;
+  /** Scanned pages the backend turned into pictures for this job. */
+  relayImages: RelayImage[];
   settle: (response: AiMeta | null) => void;
 }
 
@@ -43,6 +45,37 @@ function jsonProblem(text: string): string | null {
   }
 }
 
+/** The scanned pages to hand over. The page number stands apart, so a long book title cannot push it out of sight. */
+function ScannedPages({ pages }: { pages: RelayImage[] }) {
+  return (
+    <div className="mt-3 text-sm">
+      <p className="text-muted">这次要读的 {pages.length} 张扫描页，请按页码顺序一并发给 AI：</p>
+      <ul className="mt-2 grid grid-cols-2 gap-2">
+        {pages.map((page) => (
+          <li key={page.filename} className="flex min-w-0 gap-2.5 rounded-ctl border border-line p-1.5">
+            <a href={page.url} target="_blank" rel="noreferrer" title={`在新标签页看大图：${page.label}`} className="shrink-0">
+              <img src={page.url} alt={page.label} className="h-20 w-14 rounded border border-line-strong bg-well object-cover object-top" />
+            </a>
+            <div className="flex min-w-0 flex-1 flex-col text-xs">
+              <span className="font-num text-base leading-tight font-bold text-pen" aria-hidden>P{page.page}</span>
+              <span className="line-clamp-2 text-muted" title={page.label}>{page.label}</span>
+              <a
+                href={relayImageUrl(page.filename, true, page.page)}
+                download={`page-${page.page}.png`}
+                aria-label={`下载${page.label}`}
+                className="mt-auto inline-flex min-h-6 items-center gap-1 font-medium text-pen underline-offset-4 hover:underline pointer-coarse:min-h-9"
+              >
+                <Download size={13} aria-hidden />
+                下载
+              </a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ManualRelayModal({ job, onDone }: { job: RelayJob; onDone: () => void }) {
   const { toast, confirm } = useFeedback();
   const [reply, setReply] = useState('');
@@ -53,20 +86,25 @@ function ManualRelayModal({ job, onDone }: { job: RelayJob; onDone: () => void }
   const images = job.request.images ?? (job.request.body.image_filenames as string[] | undefined) ?? [];
   const problem = useMemo(() => jsonProblem(reply), [reply]);
 
+  const finish = (response: AiMeta | null) => {
+    const filenames = job.relayImages.map((image) => image.filename);
+    // Whatever stays behind is removed by the backend after a day.
+    if (filenames.length) void api.post('/ai/relay-images/cleanup', { filenames }).catch(() => undefined);
+    job.settle(response);
+    onDone();
+  };
+
   const close = async () => {
     if (busy) return;
     if (reply.trim() && !(await confirm({ title: '放弃这份回复？', body: '粘贴的内容不会保留。', confirmLabel: '放弃', danger: true }))) return;
-    job.settle(null);
-    onDone();
+    finish(null);
   };
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      const response = await api.post<AiMeta>(job.request.path, { ...payload(job.request), relay_response: reply });
-      job.settle(response);
-      onDone();
+      finish(await api.post<AiMeta>(job.request.path, { ...payload(job.request), relay_response: reply }));
     } catch (reason) {
       setError(errorText(reason));
       input.current?.querySelector('textarea')?.focus();
@@ -118,6 +156,7 @@ function ManualRelayModal({ job, onDone }: { job: RelayJob; onDone: () => void }
               </div>
             </div>
           )}
+          {job.relayImages.length > 0 && <ScannedPages pages={job.relayImages} />}
         </section>
         <section ref={input}>
           <TextArea
@@ -168,8 +207,8 @@ export function AiProvider({ children }: { children: ReactNode }) {
   const send = useCallback<Send>(async (request) => {
     const response = await api.post<AiMeta>(request.path, payload(request));
     if (!response.manual_relay || !response.prompt_bundle) return response;
-    const bundle = response.prompt_bundle;
-    return new Promise((settle) => setJobs((queue) => [...queue, { id: ++nextId.current, request, bundle, settle }]));
+    const { prompt_bundle: bundle, relay_images: relayImages = [] } = response;
+    return new Promise((settle) => setJobs((queue) => [...queue, { id: ++nextId.current, request, bundle, relayImages, settle }]));
   }, []);
 
   return (

@@ -41,10 +41,26 @@ def apply_review(schedule: list[dict], result: str, streak: int, today: date) ->
         schedule.insert(index + 1, _node(current["step"], today + timedelta(days=2), True))
         message = "已经找到需要再练的地方，两天后加练一次。今天先把卡住的那一步拆开写。"
     next_due = min((n["due_date"] for n in schedule if n["result"] is None), default=None)
+    if result == "hinted_correct" and next_due is None:
+        follow_up = _node(current["step"] + 1, today + timedelta(days=2), extra=True)
+        schedule.append(follow_up)
+        next_due = follow_up["due_date"]
+        message = "本轮所有节点均借助了提示，尚未独立做对。已自动在两天后加练一次检验独立作答；若确认已掌握，也可手动归档。"
     archived = streak >= 3 or next_due is None
     return dict(schedule=schedule, next_review_date=next_due, independent_correct_streak=streak,
                 status="archived" if archived else "active",
                 message=message + (" 这道题已归档，复盘时仍可查阅。" if archived else ""))
+
+
+def reopen_schedule(schedule: list[dict], today: date) -> tuple[list[dict], str]:
+    schedule = [node.copy() for node in schedule]
+    pending = min((n for n in schedule if n["result"] is None), key=lambda n: n["due_date"], default=None)
+    if pending is None:
+        pending = _node(max((n["step"] for n in schedule), default=0) + 1, today, extra=True)
+        schedule.append(pending)
+    else:
+        pending["due_date"] = min(pending["due_date"], today.isoformat())
+    return schedule, pending["due_date"]
 
 
 def sprint_active(override: dict | None, today: date) -> bool:
@@ -55,7 +71,7 @@ def sprint_active(override: dict | None, today: date) -> bool:
     return (not start or start <= today.isoformat()) and (not end or end >= today.isoformat())
 
 
-def _action_queue(conn, iso, tasks, due, flashcards, card_count, overview):
+def _action_queue(conn, iso, due, flashcards, card_count, overview):
     queue = []
     seen = set()
 
@@ -69,7 +85,11 @@ def _action_queue(conn, iso, tasks, due, flashcards, card_count, overview):
                           course_title=source["course_title"] if source else None))
 
     def add_task(status):
-        task = next((t for t in tasks if t["status"] == status and t["scheduled_date"] <= iso), None)
+        task = conn.execute("""
+            SELECT t.*, c.title AS course_title FROM daily_tasks t JOIN courses c ON c.id=t.course_id
+            WHERE t.status=? AND t.scheduled_date<=?
+            ORDER BY CASE WHEN t.scheduled_date=? THEN 0 ELSE 1 END, t.scheduled_date, t.created_at, t.id
+            LIMIT 1""", (status, iso, iso)).fetchone()
         if not task:
             return
         route = (f"#/handouts/{task['handout_id']}" if task["handout_id"]
@@ -170,17 +190,29 @@ def compute_dashboard_summary(conn, today: date) -> dict:
     prompt = None
     if sunday and any(c["mode"] == "self_study" for c in overview):
         prompt = "今天是周日，花十分钟回顾本周学会的内容，再为下周选一个小目标吧！"
+    task_counts = conn.execute("""
+        SELECT COUNT(*) FILTER (WHERE scheduled_date=:day AND status IN ('pending','in_progress')) AS today_tasks_count,
+               COALESCE(SUM(estimated_minutes) FILTER (
+                   WHERE scheduled_date=:day AND status IN ('pending','in_progress')), 0) AS today_tasks_minutes,
+               COUNT(*) FILTER (WHERE scheduled_date=:day AND status='completed') AS today_completed_tasks_count,
+               COUNT(*) FILTER (WHERE scheduled_date=:day) AS today_total_tasks_count,
+               COUNT(*) FILTER (WHERE scheduled_date<:day AND status IN ('pending','in_progress')) AS overdue_tasks_count,
+               COUNT(*) FILTER (WHERE status='in_progress') AS in_progress_tasks_count
+        FROM daily_tasks""", {"day": iso}).fetchone()
     tasks = rows(conn, """
         SELECT t.*, c.title AS course_title FROM daily_tasks t JOIN courses c ON c.id=t.course_id
-        WHERE t.status IN ('pending','in_progress') ORDER BY t.scheduled_date, t.created_at, t.id LIMIT 10""")
+        WHERE t.status IN ('pending','in_progress')
+        ORDER BY CASE WHEN t.status='in_progress' AND t.scheduled_date<=:day THEN 0
+                      WHEN t.scheduled_date=:day THEN 1 WHEN t.scheduled_date<:day THEN 2 ELSE 3 END,
+                 t.scheduled_date, t.created_at, t.id LIMIT 15""", {"day": iso})
     flashcards = rows(conn, """
         SELECT f.course_id, c.title AS course_title, COUNT(*) AS count
         FROM flashcards f JOIN courses c ON c.id=f.course_id
         WHERE f.status='active' AND (f.next_review_date IS NULL OR f.next_review_date<=?)
         GROUP BY f.course_id ORDER BY count DESC, f.course_id""", (iso,))
     card_count = sum(item["count"] for item in flashcards)
-    queue = _action_queue(conn, iso, tasks, due, flashcards, card_count, overview)
-    return dict(today=iso, is_sunday=sunday, weekly_review_prompt=prompt, due_errors=due,
+    queue = _action_queue(conn, iso, due, flashcards, card_count, overview)
+    return dict(task_counts, today=iso, is_sunday=sunday, weekly_review_prompt=prompt, due_errors=due,
                 due_flashcards_count=card_count, due_flashcards_by_course=flashcards,
                 next_action=queue[0] if queue else None, action_queue=queue,
                 high_frequency_alerts=frequent, careless_habit_alerts=habits,

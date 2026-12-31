@@ -2,7 +2,11 @@
 
 import json
 import shutil
+from contextlib import ExitStack
 from datetime import date, timedelta
+from uuid import uuid4
+
+from fastapi import HTTPException
 
 from ..config import get_exports_dir, get_textbooks_dir
 from ..database import insert, now
@@ -364,6 +368,84 @@ def mark_demo_dismissed(conn, dismissed: bool = True) -> None:
     )
 
 
+def get_demo_status(conn) -> dict:
+    ids = [cid for cid in (MATH, CS) if conn.execute("SELECT 1 FROM courses WHERE id=?", (cid,)).fetchone()]
+    counts = {
+        table: conn.execute(f"SELECT COUNT(*) FROM {table} WHERE course_id IN (?,?)", (MATH, CS)).fetchone()[0]
+        for table in ("textbooks", "flashcards", "study_logs", "tutor_sessions")
+    }
+    counts["custom_handouts"] = conn.execute("""
+        SELECT COUNT(*) FROM handouts WHERE course_id IN (?,?) AND id NOT IN (?,?)""",
+        (MATH, CS, f"{MATH}-lesson", f"{CS}-lesson")).fetchone()[0]
+    counts["custom_errors"] = conn.execute("""
+        SELECT COUNT(*) FROM error_items WHERE (course_id=? AND code NOT IN ('E001','E002','E003'))
+        OR course_id=?""", (MATH, CS)).fetchone()[0]
+    counts["total"] = sum(counts.values())
+    return dict(has_demo_courses=bool(ids), demo_course_ids=ids, user_content_counts=counts)
+
+
+def _move_export(undo, prefix, old_id, new_id):
+    root = get_exports_dir().resolve()
+    old, new = root / f"{prefix}_{old_id}", root / f"{prefix}_{new_id}"
+    if old.parent != root or old.is_symlink() or old.resolve().parent != root:
+        raise HTTPException(409, "示例课程导出目录无效，已取消转为个人课程。")
+    if old.is_dir():
+        old.rename(new)
+        undo.callback(new.rename, old)
+    return new
+
+
+def _rekey_lessons(conn, course_id, undo):
+    chapters = conn.execute("SELECT id FROM chapters WHERE course_id=? AND id GLOB 'demo-*'",
+                            (course_id,)).fetchall()
+    for (old,) in chapters:
+        new = uuid4().hex
+        conn.execute("UPDATE chapters SET id=? WHERE id=?", (new, old))
+        for table in ("daily_tasks", "handouts", "flashcards"):
+            conn.execute(f"UPDATE {table} SET chapter_id=? WHERE chapter_id=?", (new, old))
+    lessons = conn.execute("SELECT id FROM handouts WHERE course_id=? AND id GLOB 'demo-*'",
+                           (course_id,)).fetchall()
+    for (old,) in lessons:
+        new = uuid4().hex
+        directory = _move_export(undo, "handout", old, new)
+        conn.execute("""UPDATE handouts SET id=?,
+            compact_pdf_path=CASE WHEN compact_pdf_path IS NOT NULL THEN ? END,
+            loose_pdf_path=CASE WHEN loose_pdf_path IS NOT NULL THEN ? END WHERE id=?""",
+            (new, str(directory / "compact.pdf"), str(directory / "loose.pdf"), old))
+        for table in ("daily_tasks", "handout_qa"):
+            conn.execute(f"UPDATE {table} SET handout_id=? WHERE handout_id=?", (new, old))
+        conn.execute("UPDATE flashcards SET source_id=? WHERE source_kind='handout' AND source_id=?", (new, old))
+
+
+def promote_demo_courses(conn, course_ids=None) -> dict:
+    promoted = []
+    children = ("chapters", "daily_tasks", "handouts", "error_items", "careless_logs", "tutor_sessions",
+                "textbooks", "study_logs", "handout_qa", "flashcards", "flashcard_reviews")
+    # Keep file moves reversible until SQLite has checked all references and committed.
+    with ExitStack() as undo:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("PRAGMA defer_foreign_keys=ON")
+            for old in (MATH, CS):
+                if course_ids is not None and old not in course_ids:
+                    continue
+                course = conn.execute("SELECT * FROM courses WHERE id=?", (old,)).fetchone()
+                if course is None:
+                    continue
+                new = uuid4().hex
+                clone = {**course, "id": new}
+                conn.execute(f"INSERT INTO courses VALUES ({','.join('?' for _ in clone)})", tuple(clone.values()))
+                for table in children:
+                    conn.execute(f"UPDATE {table} SET course_id=? WHERE course_id=?", (new, old))
+                _rekey_lessons(conn, new, undo)
+                _move_export(undo, "errorbook", old, new)
+                conn.execute("DELETE FROM courses WHERE id=?", (old,))
+                promoted.append(dict(old_id=old, new_id=new, title=course["title"]))
+            mark_demo_dismissed(conn, True)
+        undo.pop_all()
+    return dict(promoted=promoted, count=len(promoted))
+
+
 def clear_demo_data(conn) -> dict:
     """Remove the two reserved demo courses and persist dismissal so restarts stay clean."""
     with conn:
@@ -375,23 +457,21 @@ def clear_demo_data(conn) -> dict:
         handouts = conn.execute(
             "SELECT id FROM handouts WHERE course_id IN (?,?)", (MATH, CS)
         ).fetchall()
-        removed = conn.execute("DELETE FROM courses WHERE id IN (?,?)", (MATH, CS)).rowcount
         conn.execute("DELETE FROM tutor_sessions WHERE course_id IN (?,?)", (MATH, CS))
+        removed = conn.execute("DELETE FROM courses WHERE id IN (?,?)", (MATH, CS)).rowcount
         mark_demo_dismissed(conn, True)
 
     base_books = get_textbooks_dir().resolve()
     for row in books:
-        path = (base_books / row["stored_filename"]).resolve()
-        if path.is_relative_to(base_books):
+        path = base_books / row["stored_filename"]
+        if path.parent == base_books and not path.is_symlink() and path.is_file():
             path.unlink(missing_ok=True)
     exports_dir = get_exports_dir().resolve()
-    for cid in (MATH, CS):
-        target = (exports_dir / f"errorbook_{cid}").resolve()
-        if target.is_relative_to(exports_dir) and target.exists():
-            shutil.rmtree(target, ignore_errors=True)
-    for row in handouts:
-        target = (exports_dir / row["id"]).resolve()
-        if target.is_relative_to(exports_dir) and target.exists():
+    folders = [f"errorbook_{cid}" for cid in (MATH, CS)]
+    folders.extend(f"handout_{row['id']}" for row in handouts)
+    for folder in folders:
+        target = exports_dir / folder
+        if target.parent == exports_dir and not target.is_symlink() and target.resolve().parent == exports_dir:
             shutil.rmtree(target, ignore_errors=True)
     return {"cleared": True, "removed_courses": removed}
 

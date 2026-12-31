@@ -55,6 +55,11 @@ def get_flashcard_pdfs_dir() -> Path:
     return _data_dir() / "flashcard_pdfs"
 
 
+def get_relay_images_dir() -> Path:
+    return _data_dir() / "relay_images"
+
+
 def ensure_data_dirs() -> None:
-    for directory in (get_exports_dir(), get_uploads_dir(), get_textbooks_dir(), get_flashcard_pdfs_dir()):
+    for directory in (get_exports_dir(), get_uploads_dir(), get_textbooks_dir(),
+                      get_flashcard_pdfs_dir(), get_relay_images_dir()):
         directory.mkdir(parents=True, exist_ok=True)

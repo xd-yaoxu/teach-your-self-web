@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 from . import DB, remove, require
 from ..database import insert, rows, update
 from ..models.schemas import CarelessCreate, CourseRef, ErrorCreate, ErrorPatch, ErrorStatus, ReviewRequest
-from ..services.ebbinghaus import apply_review, create_schedule
+from ..services.ebbinghaus import apply_review, create_schedule, reopen_schedule
 from ..services.pdf_engine import export_errorbook_pdf
 
 router = APIRouter()
@@ -59,10 +59,28 @@ def error_details(error_id: str, conn: DB):
     return require(conn, "error_items", error_id)
 
 
+def _reopen_fields(item):
+    schedule, due = reopen_schedule(item["ebbinghaus_schedule"], date.today())
+    return dict(status="active", independent_correct_streak=0, next_review_date=due,
+                ebbinghaus_schedule_json=schedule)
+
+
+@router.post("/errors/{error_id}/reopen")
+def reopen_error(error_id: str, conn: DB):
+    conn.execute("BEGIN IMMEDIATE")
+    item = require(conn, "error_items", error_id)
+    return update(conn, "error_items", error_id, _reopen_fields(item))
+
+
 @router.patch("/errors/{error_id}")
 def edit_error(error_id: str, body: ErrorPatch, conn: DB):
-    require(conn, "error_items", error_id)
-    return update(conn, "error_items", error_id, body.model_dump(exclude_unset=True))
+    conn.execute("BEGIN IMMEDIATE")
+    item = require(conn, "error_items", error_id)
+    fields = body.model_dump(exclude_unset=True)
+    if (item["status"] == "archived" and fields.get("status") == "active"
+            and (not item["next_review_date"] or all(n["result"] is not None for n in item["ebbinghaus_schedule"]))):
+        fields.update(_reopen_fields(item))
+    return update(conn, "error_items", error_id, fields)
 
 
 @router.delete("/errors/{error_id}")

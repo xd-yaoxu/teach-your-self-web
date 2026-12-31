@@ -1,14 +1,18 @@
+import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAi } from '../app/ai';
 import { useAppData } from '../app/data';
 import { useFeedback } from '../app/feedback';
-import { api, errorText } from '../lib/api';
+import { api, errorText, withQuery } from '../lib/api';
 import { entries, isPictureDeck, isScannedPdf, KIND_LABEL, materialSummary, nextDayLabel, PICTURE_DECK_HINT } from '../lib/format';
 import { href, navigate } from '../lib/router';
-import type { CourseDetail, Handout, HandoutKind, HandoutResponse, ProviderName } from '../lib/types';
+import type { CourseDetail, Handout, HandoutKind, HandoutResponse, ProviderName, SourceLocateResult } from '../lib/types';
 import { providerFor, ProviderPicker } from './ProviderPicker';
 import { tocPageSpan } from './TextbookShelf';
 import { Button, Checkbox, Modal, Notice, Select, TextArea, TextInput } from './ui';
+
+/** The backend turns away more scanned pages than this at once. */
+const SCAN_PAGES = 8;
 
 export interface HandoutPreset {
   courseId?: string | null;
@@ -85,6 +89,30 @@ export function GenerateHandout({
       ? Number(endPage) - Number(startPage) + 1
       : 0;
 
+  // Left empty, the pages follow from the topic. Asking ahead shows which ones before any AI runs.
+  const automatic = selectedBook && !unreadable && !startPage.trim() && !endPage.trim() && (topic.trim() || chapterId);
+  const locateBook = automatic ? selectedBook.id : null;
+  const locatePath = locateBook && withQuery(`/textbooks/${locateBook}/locate`, { topic: topic.trim(), chapter_id: chapterId });
+  const [located, setLocated] = useState<{ bookId: string; result: SourceLocateResult } | null>(null);
+  useEffect(() => {
+    if (!locateBook || !locatePath) {
+      setLocated(null);
+      return;
+    }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      api.get<SourceLocateResult>(locatePath).then(
+        (result) => live && setLocated({ bookId: locateBook, result }),
+        // Only a preview. If something is really wrong, generating will say so.
+        () => live && setLocated(null),
+      );
+    }, 300);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [locateBook, locatePath]);
+
   const pickToc = (value: string) => {
     setTocChoice(value);
     if (!value || !selectedBook?.toc?.length) return;
@@ -92,7 +120,7 @@ export function GenerateHandout({
     const entry = selectedBook.toc[idx];
     if (!entry) return;
     const span = tocPageSpan(selectedBook.toc, idx, selectedBook.page_count);
-    const capEnd = needsVision ? Math.min(span.end, span.start + 7) : span.end;
+    const capEnd = needsVision ? Math.min(span.end, span.start + SCAN_PAGES - 1) : span.end;
     setStartPage(String(span.start));
     setEndPage(String(capEnd));
     if (!topic.trim()) setTopic(entry.title);
@@ -230,6 +258,17 @@ export function GenerateHandout({
                     placeholder={`最多 ${selectedBook.page_count}`}
                   />
                 </div>
+                {located && located.bookId === locateBook && (
+                  <Located
+                    result={located.result}
+                    pageCount={selectedBook.page_count}
+                    scanned={needsVision}
+                    onFill={(start, end) => {
+                      setStartPage(String(start));
+                      setEndPage(String(end));
+                    }}
+                  />
+                )}
                 {needsVision && (
                   <Notice tone="warn">
                     这份 PDF 是扫描版（无文字层），系统会自动将选定页渲染成高清图片发给识图引擎或手工中转，单次请控制在 8 页以内。
@@ -262,5 +301,32 @@ export function GenerateHandout({
         </p>
       </fieldset>
     </Modal>
+  );
+}
+
+/** What leaving the pages empty will lead to. */
+function Located({ result, pageCount, scanned, onFill }: {
+  result: SourceLocateResult;
+  pageCount: number;
+  scanned: boolean;
+  onFill: (start: number, end: number) => void;
+}) {
+  const { start_page: start, end_page: end } = result;
+  if (scanned && start !== null && end !== null && end - start + 1 > SCAN_PAGES) {
+    const last = start + SCAN_PAGES - 1;
+    return (
+      <Notice tone="warn" action={<Button size="sm" onClick={() => onFill(start, last)}>填入 P{start}–P{last}</Button>}>
+        <span role="status">目录里对应的是 P{start}–P{end}，扫描版一次最多读 {SCAN_PAGES} 页，请选其中一段填入。</span>
+      </Notice>
+    );
+  }
+  // The first few pages of a short file are all of it, which is nothing to warn about.
+  const whole = result.locator === 'fallback' && result.end_page !== null && result.end_page >= pageCount;
+  if (result.locator !== 'toc' && !whole) return <Notice tone="warn"><span role="status">{result.message}</span></Notice>;
+  return (
+    <p role="status" className="flex items-start gap-1.5 text-[13px] leading-relaxed text-ok">
+      <Check size={15} strokeWidth={2.5} className="mt-[3px] shrink-0" aria-hidden />
+      {whole ? `这份资料共 ${pageCount} 页，会整份参考` : result.message}
+    </p>
   );
 }

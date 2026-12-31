@@ -42,7 +42,7 @@ export default function DashboardView() {
           action={
             <>
               <LinkButton variant="primary" href="#/courses?new=1">新建课程</LinkButton>
-              <LinkButton href="#/settings">载入演示数据</LinkButton>
+              <LinkButton href="#/settings?section=demo">载入演示数据</LinkButton>
             </>
           }
         >
@@ -53,8 +53,10 @@ export default function DashboardView() {
   }
 
   const todayTasks = data.upcoming_tasks.filter((task) => task.scheduled_date === data.today);
-  const lateTasks = data.upcoming_tasks.filter((task) => task.scheduled_date < data.today);
-  const minutes = todayTasks.reduce((sum, task) => sum + task.estimated_minutes, 0);
+  // The task list is cut at 15, and a pile of late tasks can fill it. The backend counts them all.
+  const todayCount = data.today_tasks_count ?? todayTasks.length;
+  const minutes = data.today_tasks_minutes ?? todayTasks.reduce((sum, task) => sum + task.estimated_minutes, 0);
+  const lateCount = data.overdue_tasks_count ?? data.upcoming_tasks.filter((task) => task.scheduled_date < data.today).length;
   const activeCount = data.courses_overview.reduce((sum, course) => sum + course.active_error_count, 0);
   const exam = data.courses_overview
     .filter((course) => course.days_to_exam !== null && course.days_to_exam >= 0)
@@ -63,7 +65,7 @@ export default function DashboardView() {
   const plan = [
     data.due_errors.length ? `${data.due_errors.length} 道错题等你复习` : '今天没有到期的错题',
     data.due_flashcards_count > 0 && `${data.due_flashcards_count} 张闪卡到期`,
-    todayTasks.length ? `排了 ${todayTasks.length} 项任务，约 ${minutes} 分钟` : '没有排任务',
+    todayCount ? `排了 ${todayCount} 项任务，约 ${minutes} 分钟` : data.today_total_tasks_count ? '排的任务都做完了' : '没有排任务',
   ].filter(Boolean).join('，');
 
   return (
@@ -77,7 +79,7 @@ export default function DashboardView() {
           </h1>
           <p className="mt-1.5 text-pretty text-muted">
             {plan}
-            {lateTasks.length ? `，另有 ${lateTasks.length} 项任务拖到了今天。` : '。'}
+            {lateCount ? `，另有 ${lateCount} 项任务拖到了今天。` : '。'}
           </p>
           <Button
             className="mt-4"

@@ -802,7 +802,7 @@ function PlanForm({
   const { run, busy, elapsed } = useAi();
   const { toast } = useFeedback();
   const books = course.textbooks ?? [];
-  const pending = course.tasks.filter((task) => task.status === 'pending').length;
+  const pending = course.tasks.filter((task) => task.status === 'pending').map((task) => task.id);
   const [notes, setNotes] = useState('');
   const [replace, setReplace] = useState(false);
   const [includeMemory, setIncludeMemory] = useState(true);
@@ -818,6 +818,8 @@ function PlanForm({
       body: {
         extra_notes: notes.trim() || null,
         replace_pending: replace,
+        // Only what is listed here goes. A task added while the AI is writing stays, and a warning tells about it.
+        ...(replace && { expected_pending_ids: pending }),
         textbook_ids: books.length ? selectedBooks : null,
         include_learning_memory: includeMemory,
       },
@@ -876,8 +878,8 @@ function PlanForm({
             </span>
           )}
         </Checkbox>
-        <Checkbox checked={replace} onChange={setReplace} disabled={!pending || busy}>
-          重排：先删除现有的 {pending} 项「待开始」任务
+        <Checkbox checked={replace} onChange={setReplace} disabled={!pending.length || busy}>
+          重排：先删除现有的 {pending.length} 项「待开始」任务
           <span className="block text-[13px] text-muted">进行中、待验收和已完成的任务都会保留。</span>
         </Checkbox>
       </fieldset>
@@ -896,7 +898,7 @@ function ChapterGenerateForm({
   const { run, busy, elapsed } = useAi();
   const { toast } = useFeedback();
   const books = course.textbooks ?? [];
-  const notStarted = course.chapters.filter((chapter) => chapter.status === 'not_started').length;
+  const notStarted = course.chapters.filter((chapter) => chapter.status === 'not_started').map((chapter) => chapter.id);
   const [notes, setNotes] = useState('');
   const [replace, setReplace] = useState(false);
   const [includeMemory, setIncludeMemory] = useState(true);
@@ -912,6 +914,7 @@ function ChapterGenerateForm({
       body: {
         extra_notes: notes.trim() || null,
         replace_not_started: replace,
+        ...(replace && { expected_not_started_ids: notStarted }),
         textbook_ids: books.length ? selectedBooks : null,
         include_learning_memory: includeMemory,
       },
@@ -984,8 +987,8 @@ function ChapterGenerateForm({
             </span>
           )}
         </Checkbox>
-        <Checkbox checked={replace} onChange={setReplace} disabled={!notStarted || busy}>
-          重排未开始章节：先删除现有的 {notStarted} 章「未开始」章节
+        <Checkbox checked={replace} onChange={setReplace} disabled={!notStarted.length || busy}>
+          重排未开始章节：先删除现有的 {notStarted.length} 章「未开始」章节
           <span className="block text-[13px] text-muted">学习中、待巩固和已掌握的章节都会保留，已关联的任务与讲义不会丢失。</span>
         </Checkbox>
       </fieldset>

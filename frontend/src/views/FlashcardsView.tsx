@@ -9,6 +9,7 @@ import { FlashcardEditor } from '../components/FlashcardEditor';
 import { FlashcardGenerateModal, type FlashcardPreset } from '../components/FlashcardGenerateModal';
 import { Kbd } from '../components/Kbd';
 import { Markdown } from '../components/Markdown';
+import { SourceRefLink } from '../components/SourceRefLink';
 import { Button, Checkbox, Empty, IconButton, LinkButton, Loading, LoadError, MiniSelect, PageHeader, SearchBox, SectionTitle, Stat, Tag } from '../components/ui';
 import { api } from '../lib/api';
 import { CARD_SOURCE, cx, dueText, entries, RATING_LABEL, today } from '../lib/format';
@@ -842,6 +843,8 @@ function FlipCard({ card, again, flipped, cloze, onFlip, onSwipe }: {
           stamp="答"
           stampClass="bg-ok-soft text-ok"
           label={<Markdown inline className="truncate">{oneLine(card.front_md)}</Markdown>}
+          // Up here it takes no height from the answer. The foot is full on a phone.
+          aside={card.source_ref_info && <SourceRefLink compact source={card.source_ref_info} courseId={card.course_id} />}
           hidden={!flipped}
           foot={<ClozeSwitch cloze={cloze} emptyNote="这张卡没有可挖的词，编辑时可以补上。" />}
         >
@@ -883,6 +886,7 @@ function Details({ card, onStatus, onRemove }: { card: Flashcard; onStatus: (sta
   const origin = card.source_id && (card.source_kind === 'error' ? href('errors', card.source_id) : card.source_kind === 'handout' ? href('handouts', card.source_id) : null);
   const rows: [string, ReactNode][] = [
     ['来源', origin ? <a href={origin} className="font-medium text-pen underline-offset-4 hover:underline">{CARD_SOURCE[card.source_kind]}</a> : CARD_SOURCE[card.source_kind]],
+    ...(card.source_ref_info ? [['参考原文', <SourceRefLink source={card.source_ref_info} courseId={card.course_id} />] satisfies [string, ReactNode]] : []),
     ['下次复习', <CardDue card={card} />],
     ['熟悉度', <Ease level={card.ease_level} />],
     ['记录', card.review_count ? `翻过 ${card.review_count} 次，忘了 ${card.lapse_count} 次，连续记住 ${card.streak} 次` : '还没有翻过'],

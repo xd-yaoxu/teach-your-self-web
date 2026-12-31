@@ -1,6 +1,7 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 
 from . import DB
 from ..models.schemas import BackupImportRequest, BackupPayload
@@ -10,17 +11,17 @@ router = APIRouter(prefix="/system/backup")
 
 
 @router.get("/export")
-def export(conn: DB, response: Response, include_settings: bool = True, download: bool = False):
-    response.headers["Cache-Control"] = "no-store"
+def export(conn: DB, include_settings: bool = True, download: bool = False):
+    headers = {"Cache-Control": "no-store"}
     if download:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        response.headers["Content-Disposition"] = f'attachment; filename="teach-your-self-backup-{stamp}.json"'
-    return export_backup(conn, include_settings)
+        headers["Content-Disposition"] = f'attachment; filename="teach-your-self-backup-{stamp}.json"'
+    return JSONResponse(export_backup(conn, include_settings), headers=headers)
 
 
 @router.post("/preview")
 def preview(body: BackupPayload, conn: DB):
-    data = body.model_dump()
+    data = body.model_extra or {}
     return preview_backup(conn, data.get("backup", data))
 
 

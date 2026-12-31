@@ -8,8 +8,8 @@ from fastapi.responses import FileResponse
 from . import DB, remove, require
 from ..config import get_textbooks_dir
 from ..database import insert, rows
-from ..services.document_parser import classify_extension, parse_material_bytes
-from ..services.textbook_service import MAX_TEXTBOOK_SIZE, extract_textbook_excerpt
+from ..services.document_parser import PPTX_SCAN_HINT, classify_extension, parse_material_bytes
+from ..services.textbook_service import MAX_TEXTBOOK_SIZE, extract_textbook_excerpt, locate_pages_by_topic
 
 router = APIRouter()
 
@@ -26,6 +26,52 @@ def _serialize(item: dict) -> dict:
         "can_inline_preview": kind == "pdf",
         "file_url": f"/api/textbooks/{item['id']}/file",
     }
+
+
+def enrich_sources(conn, items):
+    ids = list({item["source_textbook_id"] for item in items if item["source_textbook_id"]})
+    books = {}
+    for offset in range(0, len(ids), 900):
+        batch = ids[offset:offset + 900]
+        for row in conn.execute(f"""SELECT id, course_id, title, stored_filename, page_count
+                                  FROM textbooks WHERE id IN ({','.join('?' for _ in batch)})""", batch):
+            books[row["id"]] = _serialize(dict(row))
+    for item in items:
+        book = books.get(item["source_textbook_id"])
+        item["source_ref_info"] = None
+        if book and book["course_id"] == item["course_id"]:
+            item["source_ref_info"] = {
+                "textbook_id": book["id"], "title": book["title"], "file_type": book["file_type"],
+                "can_inline_preview": book["can_inline_preview"], "page_count": book["page_count"],
+                "start_page": item["source_start_page"], "end_page": item["source_end_page"],
+                "locator": item["source_locator"],
+            }
+    return items
+
+
+def locate_source(book, topic, chapter_title):
+    match = locate_pages_by_topic(book.get("toc"), book["page_count"], topic, chapter_title)
+    if match:
+        start, end = match
+        return dict(matched=True, start_page=start, end_page=end, locator="toc",
+                    message=f"将按目录自动参考 P{start}–P{end}")
+    if book["has_text_layer"]:
+        end = min(10, book["page_count"])
+        return dict(matched=False, start_page=1, end_page=end, locator="fallback",
+                    message=f"未在目录中匹配到该主题，默认将参考前 {end} 页（建议手动指定页码）")
+    if book["stored_filename"].lower().endswith(".pptx"):
+        return dict(matched=False, start_page=None, end_page=None, locator="unsupported", message=PPTX_SCAN_HINT)
+    return dict(matched=False, start_page=None, end_page=None, locator="scan_required",
+                message="扫描版教材未匹配到目录，请手动填写起始页和结束页（≤ 8 页）")
+
+
+@router.get("/textbooks/{textbook_id}/locate")
+def locate(textbook_id: str, conn: DB, topic: str = "", chapter_id: str | None = None):
+    book = require(conn, "textbooks", textbook_id)
+    chapter = require(conn, "chapters", chapter_id) if chapter_id else None
+    if chapter and chapter["course_id"] != book["course_id"]:
+        raise HTTPException(422, "章节不属于教材所在课程")
+    return locate_source(book, topic, chapter["title"] if chapter else None)
 
 
 @router.get("/textbooks")

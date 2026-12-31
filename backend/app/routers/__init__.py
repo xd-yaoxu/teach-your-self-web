@@ -18,7 +18,11 @@ def require(conn, table: str, item_id: str) -> dict:
 
 
 def check_links(conn, course_id: str, data: dict) -> None:
-    for key, table in (("chapter_id", "chapters"), ("handout_id", "handouts")):
+    start, end = data.get("source_start_page"), data.get("source_end_page")
+    if start is not None and end is not None and start > end:
+        raise HTTPException(422, "起始页不能大于结束页")
+    for key, table in (("chapter_id", "chapters"), ("handout_id", "handouts"),
+                       ("source_textbook_id", "textbooks")):
         if data.get(key) and require(conn, table, data[key])["course_id"] != course_id:
             raise HTTPException(422, f"{key} 不属于当前课程")
 

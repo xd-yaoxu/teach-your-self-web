@@ -35,6 +35,20 @@ def _course_titles(conn) -> dict[str, str]:
     }
 
 
+def flashcard_activity(conn, day: str, course_id: str | None = None) -> tuple[int, int]:
+    clause = "AND course_id=?" if course_id is not None else ""
+    args = (course_id,) if clause else ()
+    reviewed, attempts = conn.execute(f"""
+        SELECT COUNT(DISTINCT card_id), COUNT(*) FROM flashcard_reviews
+        WHERE reviewed_date=? {clause}""", (day, *args)).fetchone()
+    # Only cards without any history can contribute a legacy timestamp.
+    legacy = conn.execute(f"""
+        SELECT last_reviewed_at FROM flashcards f WHERE last_reviewed_at IS NOT NULL {clause}
+        AND NOT EXISTS (SELECT 1 FROM flashcard_reviews r WHERE r.card_id=f.id)""", args)
+    reviewed += sum(_local_day(row[0]) == day for row in legacy)
+    return reviewed, max(attempts, reviewed)
+
+
 def collect_day_activity(conn, log_date: str | None = None, course_id: str | None = None) -> dict:
     """Gather objective learning activities on a local calendar day for a course or all courses."""
     target_day = log_date or date.today().isoformat()
@@ -243,13 +257,7 @@ def collect_day_activity(conn, log_date: str | None = None, course_id: str | Non
                     }
                 )
 
-    flashcards_reviewed = sum(
-        _local_day(row["last_reviewed_at"]) == target_day
-        for row in conn.execute(
-            f"SELECT last_reviewed_at FROM flashcards WHERE last_reviewed_at IS NOT NULL {course_clause}",
-            course_params,
-        )
-    )
+    flashcards_reviewed, flashcards_attempts = flashcard_activity(conn, target_day, course_id)
 
     # Estimate study minutes from completed tasks or observed actions
     completed_task_minutes = sum(t["estimated_minutes"] for t in tasks_today if t["status"] == "completed")
@@ -276,6 +284,7 @@ def collect_day_activity(conn, log_date: str | None = None, course_id: str | Non
         "errors_added": len(errors_added),
         "errors_reviewed": len(errors_reviewed),
         "flashcards_reviewed": flashcards_reviewed,
+        "flashcards_attempts": flashcards_attempts,
         "careless": len(careless_logged),
         "chapters_updated": len(chapters_updated),
     }

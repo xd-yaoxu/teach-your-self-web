@@ -253,6 +253,7 @@ def _auto_text_from_pages(count, read_text, title, focus_mode, max_chars, min_ch
     return {
         "mode": "text", "title": title, "page_count": count, "start_page": start, "end_page": end,
         "text": "\n\n".join(blocks[n] for n in sorted(blocks)), "truncated": truncated,
+        "selected_pages": sorted(blocks),
     }, [], warnings
 
 

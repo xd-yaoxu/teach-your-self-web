@@ -342,7 +342,7 @@ export function FlashcardGenerateModal({ preset, onClose, onDone }: {
         )}
 
         {settled && relayed && (
-          <Notice tone="warn">手工中转带不上扫描页的图片。发提示词时，请把所选的 PDF 页一起发给 AI。</Notice>
+          <Notice>扫描页会自动转为高清图片附在手工中转弹窗中，复制提示词时一并下载发给 AI 即可。</Notice>
         )}
 
         {source === 'topic' && (
