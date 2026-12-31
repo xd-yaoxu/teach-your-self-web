@@ -1,5 +1,7 @@
 # Teach Your Self Web
 
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+
 面向**大学课程、考研备考与编程语言自学**的本地优先（Local-First）智能学习、多格式资料解析、3D 记忆闪卡与艾宾浩斯复盘工作台。
 
 由自学导师技能 [teach-your-self](https://github.com/xd-yaoxu/teach-your-self) 演进而来，提供 **Windows 免安装独立桌面版**（约 45 MB，双击即用、无需 Python / Node.js）与 **本地响应式 PWA Web 版**（FastAPI + SQLite WAL + React 19 + Tailwind CSS v4 + KaTeX + 可选 XeLaTeX 双版 PDF 引擎）。
@@ -174,3 +176,11 @@ teach-your-self-web/
 - **本地优先存储**：所有课程、资料、错题与密钥均保存在本地数据库（`data/` 已被 `.gitignore` 忽略），备份导出自动递归脱敏。
 - **防 XSS 与沙盒隔离**：Markdown 禁用原始 HTML，KaTeX 强制 `trust: false`；AI 生成的交互式教学图运行在无 `allow-same-origin` 的 `<iframe sandbox="allow-scripts">` 中。
 - **多格式文档解析防护**：OpenXML XML 流式读取严禁 DTD/外部实体，并对单条目与累计解压字节设置严格上限，防止 XXE 与 ZIP 炸弹攻击。
+
+---
+
+## 开源协议
+
+本项目基于 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 开源（因后端 PDF 解析与渲染依赖 [PyMuPDF](https://github.com/pymupdf/PyMuPDF) 的 AGPL-3.0 协议，整仓与桌面分发包统一遵循 AGPL-3.0）。
+
+主要第三方开源依赖与许可清单见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。

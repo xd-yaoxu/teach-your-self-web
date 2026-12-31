@@ -82,6 +82,10 @@ README_TEXT = """Teach Your Self · Windows 桌面版使用说明
 4. 运行要求
    - Windows 10 / 11（64 位），依赖系统自带的 Microsoft Edge WebView2 Runtime。
    - 首次打开若遇 Windows SmartScreen 提醒，点「更多信息 → 仍要运行」即可。
+
+5. 开源协议与源代码
+   - 本软件基于 GNU Affero General Public License v3.0 (AGPL-3.0) 开源，完整许可证与第三方依赖声明见本目录中的 LICENSE 与 THIRD_PARTY_LICENSES.md。
+   - 完整源代码仓库：https://github.com/xd-yaoxu/teach-your-self-web
 """
 
 
@@ -167,6 +171,10 @@ def run_pyinstaller(icon_path: Path) -> Path:
 def package_zip(bundle_dir: Path) -> Path:
     bundle_dir = bundle_dir.resolve()
     (bundle_dir / "使用说明.txt").write_text(README_TEXT, encoding="utf-8", newline="\r\n")
+    for doc_name in ("LICENSE", "THIRD_PARTY_LICENSES.md"):
+        src_doc = REPO_ROOT / doc_name
+        if src_doc.is_file():
+            shutil.copy2(src_doc, bundle_dir / doc_name)
     zip_path = DIST_ROOT / f"{APP_NAME}-win64.zip"
     if zip_path.exists():
         zip_path.unlink()
